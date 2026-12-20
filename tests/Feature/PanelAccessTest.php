@@ -33,7 +33,7 @@ class PanelAccessTest extends TestCase
 
     public function test_staff_can_enter_admin_panel_but_not_portal(): void
     {
-        $colaborador = User::factory()->colaborador()->create();
+        $colaborador = User::factory()->empresa()->create();
 
         $this->actingAs($colaborador)->get('/admin')->assertOk();
         $this->actingAs($colaborador)->get('/portal')->assertForbidden();
@@ -49,7 +49,7 @@ class PanelAccessTest extends TestCase
 
     public function test_inactive_users_cannot_enter_any_panel(): void
     {
-        $this->actingAs(User::factory()->administrador()->inactivo()->create())
+        $this->actingAs(User::factory()->superusuario()->inactivo()->create())
             ->get('/admin')->assertForbidden();
 
         $this->actingAs(User::factory()->cliente()->inactivo()->create())
@@ -58,7 +58,7 @@ class PanelAccessTest extends TestCase
 
     public function test_login_with_correct_password_records_last_login(): void
     {
-        $user = User::factory()->colaborador()->create(['password' => 'clave-segura-123']);
+        $user = User::factory()->empresa()->create(['password' => 'clave-segura-123']);
         Filament::setCurrentPanel('admin');
 
         Livewire::test(Login::class)
@@ -73,7 +73,7 @@ class PanelAccessTest extends TestCase
 
     public function test_login_with_wrong_password_fails(): void
     {
-        $user = User::factory()->colaborador()->create(['password' => 'clave-segura-123']);
+        $user = User::factory()->empresa()->create(['password' => 'clave-segura-123']);
         Filament::setCurrentPanel('admin');
 
         Livewire::test(Login::class)

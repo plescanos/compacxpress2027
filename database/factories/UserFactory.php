@@ -52,14 +52,14 @@ class UserFactory extends Factory
         return $this->state(fn () => ['tipo_usuario' => UserType::Cliente]);
     }
 
-    public function colaborador(): static
+    public function empresa(): static
     {
-        return $this->state(fn () => ['tipo_usuario' => UserType::Colaborador]);
+        return $this->state(fn () => ['tipo_usuario' => UserType::Empresa]);
     }
 
-    public function administrador(): static
+    public function superusuario(): static
     {
-        return $this->state(fn () => ['tipo_usuario' => UserType::Administrador]);
+        return $this->state(fn () => ['tipo_usuario' => UserType::Superusuario]);
     }
 
     public function inactivo(): static

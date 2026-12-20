@@ -36,7 +36,7 @@ class User extends Authenticatable implements FilamentUser
 
     /**
      * Control de acceso a los paneles, siempre en el servidor:
-     * - admin:  colaboradores y administradores activos.
+     * - admin:  usuarios de empresa y superusuarios activos.
      * - portal: clientes activos.
      */
     public function canAccessPanel(Panel $panel): bool
@@ -57,9 +57,9 @@ class User extends Authenticatable implements FilamentUser
         return $this->status === UserStatus::Activo;
     }
 
-    public function isAdministrator(): bool
+    public function isSuperusuario(): bool
     {
-        return $this->tipo_usuario === UserType::Administrador;
+        return $this->tipo_usuario === UserType::Superusuario;
     }
 
     public function scopeActive(Builder $query): Builder

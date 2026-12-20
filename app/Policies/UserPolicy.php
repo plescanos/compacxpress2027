@@ -8,12 +8,12 @@ class UserPolicy
 {
     public function before(User $user, string $ability): ?bool
     {
-        // El administrador puede todo, salvo borrar (ni siquiera él).
+        // El superusuario puede todo, salvo borrar (ni siquiera él).
         if (in_array($ability, ['delete', 'deleteAny', 'forceDelete', 'forceDeleteAny'], true)) {
             return null;
         }
 
-        return $user->isAdministrator() ? true : null;
+        return $user->isSuperusuario() ? true : null;
     }
 
     public function viewAny(User $user): bool

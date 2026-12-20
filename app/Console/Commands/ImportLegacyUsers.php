@@ -77,7 +77,7 @@ class ImportLegacyUsers extends Command
             $role = $this->rol($row, $type);
             if ($role === null) {
                 $this->stats['sin_rol']++;
-                $this->problem($row, 'colaborador sin rol');
+                $this->problem($row, 'usuario de empresa sin rol');
             }
 
             $user = User::where('legacy_id', $row->id)->first() ?? User::where('email', $email)->first();
@@ -95,7 +95,7 @@ class ImportLegacyUsers extends Command
                     'email' => $email,
                     'phone' => filled($row->celular ?? null) ? Str::limit(trim((string) $row->celular), 30, '') : null,
                     'tipo_usuario' => $type,
-                    'tipo_cliente' => $type === UserType::Cliente ? (trim((string) ($row->tipo_cliente ?? '')) ?: null) : null,
+                    'tipo_cliente' => $type === UserType::Cliente ? $this->tipoCliente($row) : null,
                     'status' => $this->status($row),
                     'ciudad' => $row->ciudad_nombre ?? null,
                 ]);
@@ -155,14 +155,16 @@ class ImportLegacyUsers extends Command
 
     private function rol(object $row, UserType $type): ?string
     {
-        if ($type === UserType::Administrador) {
-            return Access::ROLE_ADMIN;
-        }
+        $texto = Str::slug((string) ($row->rol_empresa ?? ''), '_');
+
         if ($type === UserType::Cliente) {
+            if ($texto !== '') {
+                $this->problem($row, "cliente con rol_empresa \"{$texto}\": se ignora y queda como cliente");
+            }
+
             return Access::ROLE_CLIENTE;
         }
 
-        $texto = Str::slug((string) ($row->rol_empresa ?? ''), '_');
         if ($texto !== '') {
             $rol = config('legacy.rol_empresa')[$texto] ?? $texto;
             if (! array_key_exists($rol, Access::ROLES)) {
@@ -172,7 +174,18 @@ class ImportLegacyUsers extends Command
             return $rol;
         }
 
+        if ($type === UserType::Superusuario) {
+            return Access::ROLE_SUPERUSUARIO;
+        }
+
         return config('legacy.department_roles')[(int) ($row->tipo_u_empresa_id ?? 0)] ?? null;
+    }
+
+    private function tipoCliente(object $row): ?string
+    {
+        $texto = Str::slug((string) ($row->tipo_cliente ?? ''), '_');
+
+        return $texto === '' ? null : (config('legacy.tipo_cliente')[$texto] ?? $texto);
     }
 
     /** @return array{0: ?string, 1: ?string} [hash existente, clave en texto plano] */

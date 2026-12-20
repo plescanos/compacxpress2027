@@ -15,7 +15,7 @@ class DatabaseSeeder extends Seeder
     {
         $this->call(RolesAndPermissionsSeeder::class);
 
-        // Administrador inicial. Configure ADMIN_EMAIL / ADMIN_PASSWORD en .env;
+        // Superusuario inicial. Configure ADMIN_EMAIL / ADMIN_PASSWORD en .env;
         // si no hay contraseña se genera una aleatoria y se muestra una sola vez.
         $email = env('ADMIN_EMAIL', 'admin@compacextranet.com');
 
@@ -23,16 +23,16 @@ class DatabaseSeeder extends Seeder
             $password = env('ADMIN_PASSWORD') ?: Str::password(16);
 
             $admin = User::create([
-                'name' => 'Administrador',
+                'name' => 'Superusuario',
                 'email' => $email,
                 'password' => $password,
-                'tipo_usuario' => UserType::Administrador,
+                'tipo_usuario' => UserType::Superusuario,
                 'status' => UserStatus::Activo,
             ]);
-            $admin->assignRole(Access::ROLE_ADMIN);
+            $admin->assignRole(Access::ROLE_SUPERUSUARIO);
 
             if (! env('ADMIN_PASSWORD')) {
-                $this->command?->warn("Administrador creado: {$email} / {$password}");
+                $this->command?->warn("Superusuario creado: {$email} / {$password}");
             }
         }
     }

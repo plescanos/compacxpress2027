@@ -11,7 +11,8 @@ namespace App\Support;
  */
 final class Access
 {
-    public const ROLE_ADMIN = 'administrador';
+    /** Rol que recibe el superusuario creado por el seeder. */
+    public const ROLE_SUPERUSUARIO = 'it';
 
     public const ROLE_CLIENTE = 'cliente';
 
@@ -33,15 +34,20 @@ final class Access
         'oc.crear' => 'Crear órdenes de compra (cliente)',
     ];
 
-    /** @var array<string, list<string>> rol => permisos ('*' = todos) */
+    /**
+     * Rol => permisos ('*' = todos). Los nombres son los de `rol_empresa` en la base actual.
+     *
+     * @var array<string, list<string>>
+     */
     public const ROLES = [
-        self::ROLE_ADMIN => ['*'],
-        'gerencia' => ['usuarios.ver', 'clientes.ver', 'productos.ver', 'oc.ver', 'oc.aprobar'],
-        'comercial' => ['clientes.ver', 'clientes.gestionar', 'productos.ver', 'oc.ver', 'oc.aprobar'],
+        'gerente' => ['*'],
+        'it' => ['*'],
+        'jefe_comercial' => ['usuarios.ver', 'clientes.ver', 'clientes.gestionar', 'productos.ver', 'oc.ver', 'oc.aprobar'],
+        'asesor' => ['clientes.ver', 'clientes.gestionar', 'productos.ver', 'oc.ver'],
+        'asistente_administrativo' => ['clientes.ver', 'productos.ver', 'oc.ver'],
         'produccion' => ['productos.ver', 'oc.ver', 'oc.producir'],
         'facturacion' => ['clientes.ver', 'oc.ver', 'oc.facturar'],
         'despacho' => ['oc.ver', 'oc.despachar'],
-        'mercadeo' => ['productos.ver', 'oc.ver'],
         self::ROLE_CLIENTE => ['oc.crear'],
     ];
 }

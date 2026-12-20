@@ -14,10 +14,10 @@ Nueva versión del extranet de Compac, reescrita en **Laravel 13 + Filament 5** 
 
 ## Paneles
 
-- `/admin`: personal interno (colaboradores y administradores).
+- `/admin`: personal interno (usuarios de empresa y superusuarios).
 - `/portal`: clientes.
 
-Cada usuario tiene un **tipo** (`cliente`, `colaborador`, `administrador`) y un **estado** (`activo`, `inactivo`), guardados como palabras. El tipo decide a qué panel entra, y uno o más **roles** (`spatie/laravel-permission`) que deciden qué puede hacer. Los roles y permisos están en `app/Support/Access.php` y se validan en el servidor con policies. Un usuario inactivo no entra a ningún panel. Los usuarios no se borran, se desactivan.
+Cada usuario tiene un **tipo** (`cliente`, `empresa`, `superusuario`) y un **estado** (`activo`, `inactivo`), guardados como palabras. El tipo decide a qué panel entra, y uno o más **roles** (`gerente`, `it`, `jefe_comercial`, `asesor`, `asistente_administrativo`, `produccion`, `facturacion`, `despacho`, `cliente`) (`spatie/laravel-permission`) que deciden qué puede hacer. Los roles y permisos están en `app/Support/Access.php` y se validan en el servidor con policies. Un usuario inactivo no entra a ningún panel. Los usuarios no se borran, se desactivan.
 
 La **ciudad** es texto libre, sin tabla aparte: el formulario sugiere las ciudades ya registradas y, si se escribe una nueva, se guarda con formato ("santo domingo" → "Santo Domingo") y se compara por slug para no duplicarla ("DURAN" reutiliza "Durán").
 
@@ -27,7 +27,7 @@ La **ciudad** es texto libre, sin tabla aparte: el formulario sugiere las ciudad
 composer install
 cp .env.example .env
 php artisan key:generate
-php artisan migrate --seed   # crea roles, permisos y el administrador inicial
+php artisan migrate --seed   # crea roles, permisos y el superusuario inicial
 php artisan serve
 ```
 
