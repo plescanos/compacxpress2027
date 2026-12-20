@@ -5,22 +5,18 @@ namespace App\Enums;
 use Filament\Support\Contracts\HasLabel;
 
 /**
- * Tipo de usuario. Los valores coinciden con `tipo_usuario_id` del extranet antiguo
- * para que la importación sea directa.
+ * Tipo de usuario, guardado como palabra en `users.tipo_usuario`
+ * (igual que la columna `tipo_usuario` VARCHAR de la base actual).
  */
-enum UserType: int implements HasLabel
+enum UserType: string implements HasLabel
 {
-    case Cliente = 1;
-    case Colaborador = 2;
-    case Administrador = 3;
+    case Cliente = 'cliente';
+    case Colaborador = 'colaborador';
+    case Administrador = 'administrador';
 
     public function getLabel(): string
     {
-        return match ($this) {
-            self::Cliente => 'Cliente',
-            self::Colaborador => 'Colaborador',
-            self::Administrador => 'Administrador',
-        };
+        return ucfirst($this->value);
     }
 
     /** Puede entrar al panel interno (/admin). */

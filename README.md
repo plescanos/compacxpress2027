@@ -17,7 +17,9 @@ Nueva versión del extranet de Compac, reescrita en **Laravel 13 + Filament 5** 
 - `/admin`: personal interno (colaboradores y administradores).
 - `/portal`: clientes.
 
-Cada usuario tiene un **tipo** (cliente, colaborador, administrador) que decide a qué panel entra, y uno o más **roles** (`spatie/laravel-permission`) que deciden qué puede hacer. Los roles y permisos están en `app/Support/Access.php` y se validan en el servidor con policies. Un usuario inactivo no entra a ningún panel. Los usuarios no se borran, se desactivan.
+Cada usuario tiene un **tipo** (`cliente`, `colaborador`, `administrador`) y un **estado** (`activo`, `inactivo`), guardados como palabras. El tipo decide a qué panel entra, y uno o más **roles** (`spatie/laravel-permission`) que deciden qué puede hacer. Los roles y permisos están en `app/Support/Access.php` y se validan en el servidor con policies. Un usuario inactivo no entra a ningún panel. Los usuarios no se borran, se desactivan.
+
+La **ciudad** es texto libre, sin tabla aparte: el formulario sugiere las ciudades ya registradas y, si se escribe una nueva, se guarda con formato ("santo domingo" → "Santo Domingo") y se compara por slug para no duplicarla ("DURAN" reutiliza "Durán").
 
 ## Instalación local
 
@@ -42,7 +44,7 @@ php artisan legacy:importar-usuarios --dry-run
 php artisan legacy:importar-usuarios
 ```
 
-Las contraseñas antiguas estaban en texto plano; el comando las guarda cifradas, así que cada usuario entra con su clave de siempre. Se puede repetir sin duplicar. Los correos vacíos o repetidos se omiten y se listan para revisión.
+Si la columna `password` ya tiene la clave cifrada, se copia tal cual; si no, se cifra `old_password`. Así cada usuario entra con su clave de siempre. El tipo, estado, tipo de cliente y rol se leen de las columnas de texto (`tipo_usuario`, `status`, `tipo_cliente`, `rol_empresa`), y la ciudad se copia como texto. Se puede repetir sin duplicar. Los correos vacíos o repetidos se omiten y se listan para revisión.
 
 ## Pruebas
 

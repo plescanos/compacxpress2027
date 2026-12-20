@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use App\Enums\UserStatus;
 use App\Enums\UserType;
+use App\Support\Ciudad;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
@@ -14,7 +16,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Spatie\Permission\Traits\HasRoles;
 
-#[Fillable(['name', 'email', 'password', 'type', 'is_active', 'phone', 'legacy_id'])]
+#[Fillable(['name', 'email', 'password', 'tipo_usuario', 'tipo_cliente', 'status', 'phone', 'ciudad', 'legacy_id'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable implements FilamentUser
 {
@@ -27,8 +29,8 @@ class User extends Authenticatable implements FilamentUser
             'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
             'password' => 'hashed',
-            'type' => UserType::class,
-            'is_active' => 'boolean',
+            'tipo_usuario' => UserType::class,
+            'status' => UserStatus::class,
         ];
     }
 
@@ -39,24 +41,40 @@ class User extends Authenticatable implements FilamentUser
      */
     public function canAccessPanel(Panel $panel): bool
     {
-        if (! $this->is_active) {
+        if (! $this->isActive()) {
             return false;
         }
 
         return match ($panel->getId()) {
-            'admin' => $this->type->isStaff(),
-            'portal' => $this->type === UserType::Cliente,
+            'admin' => $this->tipo_usuario->isStaff(),
+            'portal' => $this->tipo_usuario === UserType::Cliente,
             default => false,
         };
     }
 
+    public function isActive(): bool
+    {
+        return $this->status === UserStatus::Activo;
+    }
+
     public function isAdministrator(): bool
     {
-        return $this->type === UserType::Administrador;
+        return $this->tipo_usuario === UserType::Administrador;
     }
 
     public function scopeActive(Builder $query): Builder
     {
-        return $query->where('is_active', true);
+        return $query->where('status', UserStatus::Activo);
+    }
+
+    protected static function booted(): void
+    {
+        // Normaliza la ciudad y la empareja por slug con las ya registradas.
+        static::saving(function (User $user): void {
+            if ($user->isDirty('ciudad')) {
+                $user->ciudad = Ciudad::resolver($user->ciudad);
+                $user->ciudad_slug = Ciudad::slug($user->ciudad);
+            }
+        });
     }
 }

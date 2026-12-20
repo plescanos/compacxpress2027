@@ -14,15 +14,20 @@ return new class extends Migration
             $table->string('email')->unique();
             $table->timestamp('email_verified_at')->nullable();
             $table->string('password');
-            $table->unsignedTinyInteger('type')->default(1)->comment('App\Enums\UserType');
-            $table->boolean('is_active')->default(true);
+            // Palabras, no ids: ver App\Enums\UserType y App\Enums\UserStatus.
+            $table->string('tipo_usuario', 50)->default('cliente');
+            $table->string('tipo_cliente', 50)->nullable();
+            $table->string('status', 50)->default('activo');
             $table->string('phone', 30)->nullable();
+            // Ciudad como texto (sin tabla ni foreign key); el slug evita duplicados.
+            $table->string('ciudad', 100)->nullable();
+            $table->string('ciudad_slug', 100)->nullable()->index();
             $table->timestamp('last_login_at')->nullable();
             $table->unsignedBigInteger('legacy_id')->nullable()->unique()->comment('usuarios.id del extranet antiguo');
             $table->rememberToken();
             $table->timestamps();
 
-            $table->index(['type', 'is_active']);
+            $table->index(['tipo_usuario', 'status']);
         });
 
         Schema::create('password_reset_tokens', function (Blueprint $table) {

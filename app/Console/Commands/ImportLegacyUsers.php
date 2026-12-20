@@ -2,21 +2,26 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\UserStatus;
 use App\Enums\UserType;
 use App\Models\User;
 use App\Support\Access;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Spatie\Permission\Models\Role;
 
 /**
- * Importa la tabla `usuarios` del extranet antiguo.
+ * Importa la tabla `usuarios` de la base actual del extranet.
  *
- * - Las contraseñas antiguas estaban en texto plano (`old_password`): aquí se guardan
- *   cifradas con bcrypt, así los usuarios entran con la misma clave de siempre.
- * - Es idempotente: vuelve a ejecutarse sin duplicar (se empareja por legacy_id).
- * - Nunca escribe en la base antigua.
+ * - Contraseña: usa la columna `password` si ya está cifrada; si no, cifra `old_password`
+ *   (texto plano). Así cada usuario entra con su clave de siempre.
+ * - Tipo, estado, tipo de cliente y rol se leen de las columnas de texto
+ *   (tipo_usuario, status, tipo_cliente, rol_empresa); los ids viejos son solo respaldo.
+ * - La ciudad se copia como texto (desde la tabla `ciudad` por ciudad_id).
+ * - Es idempotente (empareja por legacy_id o correo) y nunca escribe en la base antigua.
  */
 class ImportLegacyUsers extends Command
 {
@@ -24,106 +29,180 @@ class ImportLegacyUsers extends Command
         {--dry-run : Muestra lo que haría sin guardar nada}
         {--connection=legacy : Conexión de la base antigua}';
 
-    protected $description = 'Importa los usuarios del extranet antiguo con contraseñas cifradas';
+    protected $description = 'Importa los usuarios del extranet antiguo conservando sus contraseñas';
+
+    /** @var array<string, int> */
+    private array $stats = ['creados' => 0, 'actualizados' => 0, 'omitidos' => 0, 'clave_cifrada' => 0, 'clave_texto' => 0, 'sin_clave' => 0, 'sin_rol' => 0];
+
+    /** @var list<array{0: mixed, 1: mixed, 2: string}> */
+    private array $problems = [];
 
     public function handle(): int
     {
         $dryRun = (bool) $this->option('dry-run');
-        $inactive = config('legacy.inactive_status_ids', [4]);
-        $departmentRoles = config('legacy.department_roles', []);
+        $legacy = DB::connection($this->option('connection'));
+        $columns = Schema::connection($this->option('connection'))->getColumnListing('usuarios');
+        $has = fn (string $c): bool => in_array($c, $columns, true);
 
-        $stats = ['creados' => 0, 'actualizados' => 0, 'omitidos' => 0, 'sin_clave' => 0, 'sin_rol' => 0];
-        $problems = [];
+        $query = $legacy->table('usuarios as u')->select('u.*')->orderBy('u.id');
+        if ($has('ciudad_id') && Schema::connection($this->option('connection'))->hasTable('ciudad')) {
+            $query->leftJoin('ciudad as c', 'c.id', '=', 'u.ciudad_id')->addSelect('c.nombre_ciudad as ciudad_nombre');
+        }
+
         $seenEmails = [];
 
-        $rows = DB::connection($this->option('connection'))
-            ->table('usuarios')
-            ->select(['id', 'nombre', 'email', 'celular', 'tipo_usuario_id', 'status_usuario_id', 'tipo_u_empresa_id', 'old_password'])
-            ->orderBy('id')
-            ->cursor();
-
-        foreach ($rows as $row) {
+        foreach ($query->cursor() as $row) {
             $email = Str::lower(trim((string) $row->email));
-            $type = UserType::tryFrom((int) $row->tipo_usuario_id);
 
             if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                $problems[] = [$row->id, $row->nombre, 'correo vacío o inválido'];
-                $stats['omitidos']++;
+                $this->problem($row, 'correo vacío o inválido', skip: true);
 
                 continue;
             }
-
             if (isset($seenEmails[$email])) {
-                $problems[] = [$row->id, $row->nombre, "correo repetido (ya usado por id {$seenEmails[$email]})"];
-                $stats['omitidos']++;
+                $this->problem($row, "correo repetido (ya usado por id {$seenEmails[$email]})", skip: true);
 
                 continue;
             }
             $seenEmails[$email] = $row->id;
 
+            $type = $this->tipoUsuario($row);
             if ($type === null) {
-                $problems[] = [$row->id, $row->nombre, "tipo_usuario_id desconocido ({$row->tipo_usuario_id})"];
-                $stats['omitidos']++;
+                $this->problem($row, 'tipo de usuario desconocido ('.($row->tipo_usuario ?? $row->tipo_usuario_id ?? 'vacío').')', skip: true);
 
                 continue;
             }
 
-            $plain = (string) $row->old_password;
-            if (trim($plain) === '') {
-                // Sin clave: se asigna una aleatoria; el usuario debe usar "olvidé mi contraseña".
-                $plain = Str::password(24);
-                $stats['sin_clave']++;
-                $problems[] = [$row->id, $row->nombre, 'sin contraseña: deberá restablecerla'];
-            }
-
-            $role = match ($type) {
-                UserType::Administrador => Access::ROLE_ADMIN,
-                UserType::Cliente => Access::ROLE_CLIENTE,
-                UserType::Colaborador => $departmentRoles[(int) $row->tipo_u_empresa_id] ?? null,
-            };
-
+            [$hash, $plain] = $this->password($row);
+            $role = $this->rol($row, $type);
             if ($role === null) {
-                $stats['sin_rol']++;
-                $problems[] = [$row->id, $row->nombre, "colaborador sin rol (departamento {$row->tipo_u_empresa_id})"];
+                $this->stats['sin_rol']++;
+                $this->problem($row, 'colaborador sin rol');
             }
 
-            $user = User::where('legacy_id', $row->id)->first()
-                ?? User::where('email', $email)->first();
-            $stats[$user ? 'actualizados' : 'creados']++;
+            $user = User::where('legacy_id', $row->id)->first() ?? User::where('email', $email)->first();
+            $this->stats[$user ? 'actualizados' : 'creados']++;
 
             if ($dryRun) {
                 continue;
             }
 
-            DB::transaction(function () use ($user, $row, $email, $type, $inactive, $plain, $role) {
+            DB::transaction(function () use ($user, $row, $email, $type, $hash, $plain, $role) {
                 $user ??= new User;
                 $user->forceFill([
                     'legacy_id' => $row->id,
                     'name' => trim((string) $row->nombre) ?: $email,
                     'email' => $email,
-                    'phone' => $row->celular ? Str::limit(trim((string) $row->celular), 30, '') : null,
-                    'type' => $type,
-                    'is_active' => ! in_array((int) $row->status_usuario_id, $inactive, true),
-                    'password' => Hash::make($plain),
-                ])->save();
+                    'phone' => filled($row->celular ?? null) ? Str::limit(trim((string) $row->celular), 30, '') : null,
+                    'tipo_usuario' => $type,
+                    'tipo_cliente' => $type === UserType::Cliente ? (trim((string) ($row->tipo_cliente ?? '')) ?: null) : null,
+                    'status' => $this->status($row),
+                    'ciudad' => $row->ciudad_nombre ?? null,
+                ]);
+                if ($plain !== null) {
+                    $user->password = $plain; // el cast 'hashed' la cifra
+                } elseif (! $user->exists) {
+                    $user->password = Str::password(24); // se reemplaza abajo por el hash original
+                }
+                $user->save();
+
+                if ($hash !== null) {
+                    // Hash ya existente: se copia tal cual, sin volver a cifrarlo.
+                    DB::table('users')->where('id', $user->id)->update(['password' => $hash]);
+                }
 
                 if ($role !== null) {
+                    Role::findOrCreate($role, 'web');
                     $user->syncRoles([$role]);
                 }
             });
         }
 
-        $this->table(['Resultado', 'Cantidad'], collect($stats)->map(fn ($v, $k) => [$k, $v])->values()->all());
-
-        if ($problems !== []) {
+        $this->table(['Resultado', 'Cantidad'], collect($this->stats)->map(fn ($v, $k) => [$k, $v])->values()->all());
+        if ($this->problems !== []) {
             $this->warn('Revisar:');
-            $this->table(['id antiguo', 'nombre', 'motivo'], $problems);
+            $this->table(['id antiguo', 'nombre', 'motivo'], $this->problems);
         }
-
         if ($dryRun) {
             $this->info('Simulación: no se guardó nada.');
         }
 
         return self::SUCCESS;
+    }
+
+    private function tipoUsuario(object $row): ?UserType
+    {
+        $texto = Str::slug((string) ($row->tipo_usuario ?? ''));
+        $valor = $texto !== ''
+            ? (config('legacy.tipo_usuario')[$texto] ?? $texto)
+            : (config('legacy.tipo_usuario_id')[(int) ($row->tipo_usuario_id ?? 0)] ?? null);
+
+        return $valor === null ? null : UserType::tryFrom($valor);
+    }
+
+    private function status(object $row): UserStatus
+    {
+        $texto = Str::slug((string) ($row->status ?? ''));
+
+        if ($texto !== '') {
+            return in_array($texto, config('legacy.status_activo'), true) ? UserStatus::Activo : UserStatus::Inactivo;
+        }
+
+        return in_array((int) ($row->status_usuario_id ?? 0), config('legacy.inactive_status_ids'), true)
+            ? UserStatus::Inactivo
+            : UserStatus::Activo;
+    }
+
+    private function rol(object $row, UserType $type): ?string
+    {
+        if ($type === UserType::Administrador) {
+            return Access::ROLE_ADMIN;
+        }
+        if ($type === UserType::Cliente) {
+            return Access::ROLE_CLIENTE;
+        }
+
+        $texto = Str::slug((string) ($row->rol_empresa ?? ''), '_');
+        if ($texto !== '') {
+            $rol = config('legacy.rol_empresa')[$texto] ?? $texto;
+            if (! array_key_exists($rol, Access::ROLES)) {
+                $this->problem($row, "rol \"{$rol}\" no existe en el sistema nuevo: se crea sin permisos");
+            }
+
+            return $rol;
+        }
+
+        return config('legacy.department_roles')[(int) ($row->tipo_u_empresa_id ?? 0)] ?? null;
+    }
+
+    /** @return array{0: ?string, 1: ?string} [hash existente, clave en texto plano] */
+    private function password(object $row): array
+    {
+        $hash = (string) ($row->password ?? '');
+        if ($hash !== '' && Hash::isHashed($hash)) {
+            $this->stats['clave_cifrada']++;
+
+            return [$hash, null];
+        }
+
+        $plain = (string) ($row->old_password ?? '');
+        if (trim($plain) !== '') {
+            $this->stats['clave_texto']++;
+
+            return [null, $plain];
+        }
+
+        $this->stats['sin_clave']++;
+        $this->problem($row, 'sin contraseña: deberá restablecerla');
+
+        return [null, Str::password(24)];
+    }
+
+    private function problem(object $row, string $reason, bool $skip = false): void
+    {
+        $this->problems[] = [$row->id, $row->nombre ?? '', $reason];
+        if ($skip) {
+            $this->stats['omitidos']++;
+        }
     }
 }

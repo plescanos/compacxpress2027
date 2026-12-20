@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Enums\UserStatus;
 use App\Enums\UserType;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -31,8 +32,8 @@ class UserFactory extends Factory
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
-            'type' => UserType::Cliente,
-            'is_active' => true,
+            'tipo_usuario' => UserType::Cliente,
+            'status' => UserStatus::Activo,
         ];
     }
 
@@ -48,21 +49,21 @@ class UserFactory extends Factory
 
     public function cliente(): static
     {
-        return $this->state(fn () => ['type' => UserType::Cliente]);
+        return $this->state(fn () => ['tipo_usuario' => UserType::Cliente]);
     }
 
     public function colaborador(): static
     {
-        return $this->state(fn () => ['type' => UserType::Colaborador]);
+        return $this->state(fn () => ['tipo_usuario' => UserType::Colaborador]);
     }
 
     public function administrador(): static
     {
-        return $this->state(fn () => ['type' => UserType::Administrador]);
+        return $this->state(fn () => ['tipo_usuario' => UserType::Administrador]);
     }
 
     public function inactivo(): static
     {
-        return $this->state(fn () => ['is_active' => false]);
+        return $this->state(fn () => ['status' => UserStatus::Inactivo]);
     }
 }

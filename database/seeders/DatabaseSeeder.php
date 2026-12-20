@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Enums\UserStatus;
 use App\Enums\UserType;
 use App\Models\User;
 use App\Support\Access;
@@ -25,8 +26,8 @@ class DatabaseSeeder extends Seeder
                 'name' => 'Administrador',
                 'email' => $email,
                 'password' => $password,
-                'type' => UserType::Administrador,
-                'is_active' => true,
+                'tipo_usuario' => UserType::Administrador,
+                'status' => UserStatus::Activo,
             ]);
             $admin->assignRole(Access::ROLE_ADMIN);
 

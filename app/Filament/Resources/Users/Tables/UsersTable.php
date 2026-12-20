@@ -2,12 +2,12 @@
 
 namespace App\Filament\Resources\Users\Tables;
 
+use App\Enums\UserStatus;
 use App\Enums\UserType;
+use App\Support\Ciudad;
 use Filament\Actions\EditAction;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
-use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 
 class UsersTable
@@ -23,17 +23,22 @@ class UsersTable
                 TextColumn::make('email')
                     ->label('Correo')
                     ->searchable(),
-                TextColumn::make('type')
+                TextColumn::make('tipo_usuario')
                     ->label('Tipo')
                     ->badge()
                     ->sortable(),
+                TextColumn::make('ciudad')
+                    ->label('Ciudad')
+                    ->searchable()
+                    ->sortable()
+                    ->toggleable(),
                 TextColumn::make('roles.name')
                     ->label('Roles')
                     ->badge()
                     ->separator(','),
-                IconColumn::make('is_active')
-                    ->label('Activo')
-                    ->boolean(),
+                TextColumn::make('status')
+                    ->label('Estado')
+                    ->badge(),
                 TextColumn::make('last_login_at')
                     ->label('Último ingreso')
                     ->since()
@@ -41,11 +46,15 @@ class UsersTable
             ])
             ->defaultSort('name')
             ->filters([
-                SelectFilter::make('type')
+                SelectFilter::make('tipo_usuario')
                     ->label('Tipo')
                     ->options(UserType::class),
-                TernaryFilter::make('is_active')
-                    ->label('Activo'),
+                SelectFilter::make('status')
+                    ->label('Estado')
+                    ->options(UserStatus::class),
+                SelectFilter::make('ciudad')
+                    ->label('Ciudad')
+                    ->options(fn (): array => array_combine(Ciudad::opciones(), Ciudad::opciones()) ?: []),
                 SelectFilter::make('roles')
                     ->label('Rol')
                     ->relationship('roles', 'name'),

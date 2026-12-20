@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\UserStatus;
 use App\Enums\UserType;
 use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
@@ -16,6 +17,8 @@ class ImportLegacyUsersTest extends TestCase
 {
     use RefreshDatabase;
 
+    private string $hashExistente;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -28,49 +31,83 @@ class ImportLegacyUsersTest extends TestCase
         ]]);
         DB::purge('legacy');
 
+        Schema::connection('legacy')->create('ciudad', function (Blueprint $table) {
+            $table->integer('id')->primary();
+            $table->string('nombre_ciudad');
+        });
+        DB::connection('legacy')->table('ciudad')->insert([['id' => 1, 'nombre_ciudad' => 'GUAYAQUIL'], ['id' => 2, 'nombre_ciudad' => 'Durán']]);
+
         Schema::connection('legacy')->create('usuarios', function (Blueprint $table) {
             $table->integer('id')->primary();
             $table->string('nombre')->nullable();
+            $table->string('password', 500)->nullable();
+            $table->string('old_password')->nullable();
             $table->string('email')->nullable();
             $table->string('celular')->nullable();
             $table->integer('tipo_usuario_id')->nullable();
             $table->integer('status_usuario_id')->nullable();
             $table->integer('tipo_u_empresa_id')->nullable();
-            $table->string('old_password')->nullable();
+            $table->integer('ciudad_id')->nullable();
+            $table->string('tipo_usuario', 50)->nullable();
+            $table->string('tipo_cliente', 50)->nullable();
+            $table->string('rol_empresa', 50)->nullable();
+            $table->string('status', 50)->nullable();
         });
 
-        DB::connection('legacy')->table('usuarios')->insert([
-            ['id' => 10, 'nombre' => 'Local Centro', 'email' => ' Centro@Ejemplo.com ', 'celular' => '0999999999', 'tipo_usuario_id' => 1, 'status_usuario_id' => 1, 'tipo_u_empresa_id' => null, 'old_password' => 'clave123'],
-            ['id' => 11, 'nombre' => 'Asesor', 'email' => 'asesor@ejemplo.com', 'celular' => null, 'tipo_usuario_id' => 2, 'status_usuario_id' => 1, 'tipo_u_empresa_id' => 3, 'old_password' => 'asesor1'],
-            ['id' => 12, 'nombre' => 'Jefe', 'email' => 'jefe@ejemplo.com', 'celular' => null, 'tipo_usuario_id' => 3, 'status_usuario_id' => 1, 'tipo_u_empresa_id' => null, 'old_password' => 'jefe1'],
-            ['id' => 13, 'nombre' => 'Local Cerrado', 'email' => 'cerrado@ejemplo.com', 'celular' => null, 'tipo_usuario_id' => 1, 'status_usuario_id' => 4, 'tipo_u_empresa_id' => null, 'old_password' => 'x'],
-            ['id' => 14, 'nombre' => 'Repetido', 'email' => 'centro@ejemplo.com', 'celular' => null, 'tipo_usuario_id' => 1, 'status_usuario_id' => 1, 'tipo_u_empresa_id' => null, 'old_password' => 'y'],
-            ['id' => 15, 'nombre' => 'Sin correo', 'email' => '', 'celular' => null, 'tipo_usuario_id' => 1, 'status_usuario_id' => 1, 'tipo_u_empresa_id' => null, 'old_password' => 'z'],
-            ['id' => 16, 'nombre' => 'Bodega', 'email' => 'bodega@ejemplo.com', 'celular' => null, 'tipo_usuario_id' => 2, 'status_usuario_id' => 1, 'tipo_u_empresa_id' => 99, 'old_password' => ''],
-        ]);
+        $base = ['password' => null, 'old_password' => null, 'celular' => null, 'tipo_usuario_id' => null, 'status_usuario_id' => null,
+            'tipo_u_empresa_id' => null, 'ciudad_id' => null, 'tipo_usuario' => null, 'tipo_cliente' => null, 'rol_empresa' => null, 'status' => null];
+
+        $this->hashExistente = Hash::make('clave-de-jetstream');
+
+        DB::connection('legacy')->table('usuarios')->insert(array_map(fn ($r) => $r + $base, [
+            // Columnas de texto nuevas + hash ya existente.
+            ['id' => 10, 'nombre' => 'Local Centro', 'email' => ' Centro@Ejemplo.com ', 'password' => $this->hashExistente, 'old_password' => 'clave', 'tipo_usuario' => 'Cliente', 'tipo_cliente' => 'franquicia', 'status' => 'Activo', 'ciudad_id' => 1],
+            ['id' => 11, 'nombre' => 'Asesora', 'email' => 'asesor@ejemplo.com', 'old_password' => 'asesor1', 'tipo_usuario' => 'colaborador', 'rol_empresa' => 'Comercial', 'status' => 'activo', 'ciudad_id' => 2],
+            ['id' => 12, 'nombre' => 'Jefe', 'email' => 'jefe@ejemplo.com', 'old_password' => 'jefe1', 'tipo_usuario' => 'administrador', 'status' => 'activo'],
+            ['id' => 13, 'nombre' => 'Local Cerrado', 'email' => 'cerrado@ejemplo.com', 'old_password' => 'x', 'tipo_usuario' => 'cliente', 'status' => 'inactivo'],
+            // Sin texto: se usan los ids antiguos como respaldo.
+            ['id' => 17, 'nombre' => 'Viejo', 'email' => 'viejo@ejemplo.com', 'old_password' => 'viejo1', 'tipo_usuario_id' => 2, 'status_usuario_id' => 4, 'tipo_u_empresa_id' => 3],
+            // Omitidos.
+            ['id' => 14, 'nombre' => 'Repetido', 'email' => 'centro@ejemplo.com', 'old_password' => 'y', 'tipo_usuario' => 'cliente'],
+            ['id' => 15, 'nombre' => 'Sin correo', 'email' => '', 'old_password' => 'z', 'tipo_usuario' => 'cliente'],
+            // Rol que no existe y sin clave.
+            ['id' => 16, 'nombre' => 'Bodega', 'email' => 'bodega@ejemplo.com', 'old_password' => '', 'tipo_usuario' => 'colaborador', 'rol_empresa' => 'Bodega Norte', 'status' => 'activo'],
+        ]));
     }
 
-    public function test_imports_users_with_hashed_passwords_types_and_roles(): void
+    public function test_imports_users_with_text_columns_passwords_and_roles(): void
     {
         $this->artisan('legacy:importar-usuarios')->assertSuccessful();
 
-        $this->assertSame(5, User::count());
+        $this->assertSame(6, User::count());
 
         $cliente = User::where('legacy_id', 10)->firstOrFail();
         $this->assertSame('centro@ejemplo.com', $cliente->email);
-        $this->assertSame(UserType::Cliente, $cliente->type);
-        $this->assertNotSame('clave123', $cliente->password);
-        $this->assertTrue(Hash::check('clave123', $cliente->password));
+        $this->assertSame(UserType::Cliente, $cliente->tipo_usuario);
+        $this->assertSame(UserStatus::Activo, $cliente->status);
+        $this->assertSame('franquicia', $cliente->tipo_cliente);
+        $this->assertSame('Guayaquil', $cliente->ciudad);
+        $this->assertSame($this->hashExistente, $cliente->password, 'el hash existente se copia sin recifrar');
+        $this->assertTrue(Hash::check('clave-de-jetstream', $cliente->password));
         $this->assertTrue($cliente->hasRole('cliente'));
-        $this->assertTrue($cliente->is_active);
 
-        $this->assertTrue(User::where('legacy_id', 11)->firstOrFail()->hasRole('comercial'));
+        $asesora = User::where('legacy_id', 11)->firstOrFail();
+        $this->assertTrue($asesora->hasRole('comercial'));
+        $this->assertTrue(Hash::check('asesor1', $asesora->password));
+        $this->assertSame('Durán', $asesora->ciudad);
+        $this->assertSame('duran', $asesora->ciudad_slug);
+
         $this->assertTrue(User::where('legacy_id', 12)->firstOrFail()->hasRole('administrador'));
-        $this->assertFalse(User::where('legacy_id', 13)->firstOrFail()->is_active);
+        $this->assertSame(UserStatus::Inactivo, User::where('legacy_id', 13)->firstOrFail()->status);
 
-        $sinRol = User::where('legacy_id', 16)->firstOrFail();
-        $this->assertCount(0, $sinRol->roles);
-        $this->assertFalse(Hash::check('', $sinRol->password));
+        $viejo = User::where('legacy_id', 17)->firstOrFail();
+        $this->assertSame(UserType::Colaborador, $viejo->tipo_usuario);
+        $this->assertSame(UserStatus::Inactivo, $viejo->status);
+        $this->assertTrue($viejo->hasRole('comercial'));
+
+        $bodega = User::where('legacy_id', 16)->firstOrFail();
+        $this->assertTrue($bodega->hasRole('bodega_norte'));
+        $this->assertFalse(Hash::check('', $bodega->password));
 
         $this->assertNull(User::where('legacy_id', 14)->first());
         $this->assertNull(User::where('legacy_id', 15)->first());
@@ -81,7 +118,7 @@ class ImportLegacyUsersTest extends TestCase
         $this->artisan('legacy:importar-usuarios')->assertSuccessful();
         $this->artisan('legacy:importar-usuarios')->assertSuccessful();
 
-        $this->assertSame(5, User::count());
+        $this->assertSame(6, User::count());
     }
 
     public function test_dry_run_saves_nothing(): void
@@ -95,6 +132,8 @@ class ImportLegacyUsersTest extends TestCase
     {
         $this->artisan('legacy:importar-usuarios')->assertSuccessful();
 
-        $this->assertTrue(auth()->attempt(['email' => 'centro@ejemplo.com', 'password' => 'clave123']));
+        $this->assertTrue(auth()->attempt(['email' => 'centro@ejemplo.com', 'password' => 'clave-de-jetstream']));
+        auth()->logout();
+        $this->assertTrue(auth()->attempt(['email' => 'asesor@ejemplo.com', 'password' => 'asesor1']));
     }
 }
