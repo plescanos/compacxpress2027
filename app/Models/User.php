@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ClientType;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
 use App\Support\Ciudad;
@@ -31,6 +32,7 @@ class User extends Authenticatable implements FilamentUser
             'password' => 'hashed',
             'tipo_usuario' => UserType::class,
             'status' => UserStatus::class,
+            'tipo_cliente' => ClientType::class,
         ];
     }
 

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Users\Tables;
 
+use App\Enums\ClientType;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
 use App\Support\Ciudad;
@@ -27,6 +28,10 @@ class UsersTable
                     ->label('Tipo')
                     ->badge()
                     ->sortable(),
+                TextColumn::make('tipo_cliente')
+                    ->label('Tipo de cliente')
+                    ->badge()
+                    ->toggleable(),
                 TextColumn::make('ciudad')
                     ->label('Ciudad')
                     ->searchable()
@@ -52,6 +57,9 @@ class UsersTable
                 SelectFilter::make('status')
                     ->label('Estado')
                     ->options(UserStatus::class),
+                SelectFilter::make('tipo_cliente')
+                    ->label('Tipo de cliente')
+                    ->options(ClientType::class),
                 SelectFilter::make('ciudad')
                     ->label('Ciudad')
                     ->options(fn (): array => array_combine(Ciudad::opciones(), Ciudad::opciones()) ?: []),

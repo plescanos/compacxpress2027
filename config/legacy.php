@@ -32,6 +32,11 @@ return [
 
     // Respaldo con los ids antiguos, cuando el texto está vacío.
     'tipo_usuario_id' => [1 => 'cliente', 2 => 'empresa', 3 => 'superusuario'],
+    // Tabla antigua `tipo_cliente` (id => tipo).
+    'tipo_cliente_id' => [
+        1 => 'hotelero', 2 => 'mayorista', 3 => 'franquiciado', 4 => 'distribuidor',
+        5 => 'industrial', 6 => 'comercial', 7 => 'corporativo', 8 => 'interno',
+    ],
     'inactive_status_ids' => [4],
     'department_roles' => [3 => 'asesor'],
 

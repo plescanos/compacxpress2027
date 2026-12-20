@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\ClientType;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
 use App\Models\User;
@@ -181,11 +182,31 @@ class ImportLegacyUsers extends Command
         return config('legacy.department_roles')[(int) ($row->tipo_u_empresa_id ?? 0)] ?? null;
     }
 
-    private function tipoCliente(object $row): ?string
+    /**
+     * Tipo de cliente desde el texto `tipo_cliente`; si falta, desde `tipo_cliente_id`
+     * (tabla antigua). Si ambos existen y no coinciden, gana el texto y se avisa.
+     */
+    private function tipoCliente(object $row): ?ClientType
     {
         $texto = Str::slug((string) ($row->tipo_cliente ?? ''), '_');
+        $porTexto = $texto === '' ? null : (config('legacy.tipo_cliente')[$texto] ?? $texto);
+        $porId = config('legacy.tipo_cliente_id')[(int) ($row->tipo_cliente_id ?? 0)] ?? null;
 
-        return $texto === '' ? null : (config('legacy.tipo_cliente')[$texto] ?? $texto);
+        if ($porTexto !== null && $porId !== null && $porTexto !== $porId) {
+            $this->problem($row, "tipo_cliente \"{$porTexto}\" no coincide con tipo_cliente_id ({$porId}): se usa el texto");
+        }
+
+        $valor = $porTexto ?? $porId;
+        if ($valor === null) {
+            return null;
+        }
+
+        $tipo = ClientType::tryFrom($valor);
+        if ($tipo === null) {
+            $this->problem($row, "tipo de cliente desconocido \"{$valor}\": queda vacío");
+        }
+
+        return $tipo;
     }
 
     /** @return array{0: ?string, 1: ?string} [hash existente, clave en texto plano] */

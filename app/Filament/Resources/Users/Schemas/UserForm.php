@@ -2,9 +2,9 @@
 
 namespace App\Filament\Resources\Users\Schemas;
 
+use App\Enums\ClientType;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
-use App\Models\User;
 use App\Support\Ciudad;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -69,10 +69,10 @@ class UserForm
                             ->required()
                             ->native(false)
                             ->helperText('Un usuario inactivo no puede iniciar sesión.'),
-                        TextInput::make('tipo_cliente')
+                        Select::make('tipo_cliente')
                             ->label('Tipo de cliente')
-                            ->maxLength(50)
-                            ->datalist(fn (): array => User::query()->whereNotNull('tipo_cliente')->distinct()->orderBy('tipo_cliente')->pluck('tipo_cliente')->all())
+                            ->options(ClientType::class)
+                            ->native(false)
                             ->visible(fn (Get $get): bool => in_array($get('tipo_usuario'), [UserType::Cliente, UserType::Cliente->value], true)),
                         Select::make('roles')
                             ->label('Roles')
