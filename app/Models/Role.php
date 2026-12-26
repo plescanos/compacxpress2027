@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Support\Access;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role as SpatieRole;
 
@@ -12,6 +14,8 @@ use Spatie\Permission\Models\Role as SpatieRole;
  *
  * @property ?string $etiqueta
  * @property ?string $descripcion
+ * @property ?int $creado_por
+ * @property-read ?User $creador
  */
 class Role extends SpatieRole
 {
@@ -26,6 +30,18 @@ class Role extends SpatieRole
         return array_key_exists($this->name, Access::ROLES);
     }
 
+    /** Usuario que creó el rol en /admin/roles. */
+    public function creador(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'creado_por');
+    }
+
+    /** "Sistema", el nombre de quien lo creó, o "Sin registro" si no se guardó ese dato. */
+    public function nombreCreador(): string
+    {
+        return $this->isSystem() ? 'Sistema' : ($this->creador->name ?? 'Sin registro');
+    }
+
     protected static function booted(): void
     {
         static::creating(function (Role $role): void {
@@ -33,6 +49,7 @@ class Role extends SpatieRole
 
             $role->etiqueta ??= $info['etiqueta'] ?? Str::headline($role->name);
             $role->descripcion ??= $info['descripcion'] ?? null;
+            $role->creado_por ??= Auth::id();
         });
     }
 }

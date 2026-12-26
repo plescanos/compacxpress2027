@@ -8,12 +8,14 @@ use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class RolesTable
 {
     public static function configure(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('creador'))
             ->columns([
                 TextColumn::make('etiqueta')
                     ->label('Rol')
@@ -28,6 +30,9 @@ class RolesTable
                     ->label('Usuarios')
                     ->counts('users')
                     ->sortable(),
+                TextColumn::make('creado_por')
+                    ->label('Creado por')
+                    ->state(fn (Role $record): string => $record->nombreCreador()),
             ])
             ->defaultSort('etiqueta')
             ->recordActions([

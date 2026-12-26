@@ -72,6 +72,22 @@ class RoleManagementTest extends TestCase
         $this->assertPermissions(['clientes.gestionar', 'clientes.ver', 'oc.ver'], $role);
     }
 
+    public function test_list_shows_who_created_each_role(): void
+    {
+        Livewire::test(CreateRole::class)
+            ->fillForm(['etiqueta' => 'Contabilidad'])
+            ->call('create')
+            ->assertHasNoFormErrors();
+        $sinRegistro = Role::create(['name' => 'bodega']);
+        $sinRegistro->update(['creado_por' => null]);
+
+        Livewire::test(ListRoles::class)
+            ->set('tableRecordsPerPage', 25)
+            ->assertTableColumnStateSet('creado_por', $this->admin->name, Role::findByName('contabilidad'))
+            ->assertTableColumnStateSet('creado_por', 'Sistema', Role::findByName('gerente'))
+            ->assertTableColumnStateSet('creado_por', 'Sin registro', $sinRegistro);
+    }
+
     public function test_role_names_cannot_be_repeated(): void
     {
         Livewire::test(CreateRole::class)
