@@ -7,19 +7,21 @@ use App\Enums\UserStatus;
 use App\Enums\UserType;
 use App\Support\Access;
 use App\Support\Ciudad;
+use App\Support\Codigo;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Spatie\Permission\Traits\HasRoles;
 
-#[Fillable(['name', 'email', 'password', 'tipo_usuario', 'tipo_cliente', 'status', 'phone', 'ciudad', 'legacy_id'])]
+#[Fillable(['name', 'email', 'password', 'tipo_usuario', 'tipo_cliente', 'status', 'phone', 'ciudad', 'codigo', 'legacy_id'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable implements FilamentUser
 {
@@ -54,6 +56,12 @@ class User extends Authenticatable implements FilamentUser
             'portal' => $this->tipo_usuario === UserType::Cliente,
             default => false,
         };
+    }
+
+    /** Código del personal. El de un cliente está en su registro de `clientes`. */
+    protected function codigo(): Attribute
+    {
+        return Attribute::set(fn (?string $value): ?string => Codigo::normalizar($value));
     }
 
     /** Datos comerciales, solo para usuarios de tipo cliente. */

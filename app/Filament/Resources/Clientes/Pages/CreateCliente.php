@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Clientes\Pages;
 
 use App\Enums\UserType;
+use App\Filament\Concerns\ProponeCodigo;
 use App\Filament\Resources\Clientes\ClienteResource;
 use App\Models\Cliente;
 use App\Models\User;
@@ -14,10 +15,9 @@ use Illuminate\Support\Facades\DB;
 
 class CreateCliente extends CreateRecord
 {
-    protected static string $resource = ClienteResource::class;
+    use ProponeCodigo;
 
-    /** Último código que propuso el formulario: mientras siga puesto, se actualiza con el nombre y el tipo. */
-    public ?string $codigoPropuesto = null;
+    protected static string $resource = ClienteResource::class;
 
     /** Crea el usuario del portal; su registro de cliente nace con él (User::booted) y aquí se completa. */
     protected function handleRecordCreation(array $data): Model

@@ -11,7 +11,7 @@ use App\Filament\Resources\Clientes\Pages\EditCliente;
 use App\Filament\Resources\Clientes\Pages\ListClientes;
 use App\Models\Cliente;
 use App\Models\User;
-use App\Support\CodigoCliente;
+use App\Support\Codigo;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -140,17 +140,17 @@ class ClienteResourceTest extends TestCase
 
     public function test_initials_ignore_accents_and_connecting_words(): void
     {
-        $this->assertSame('CLHOOS-001', CodigoCliente::proponer('Óptica de la Sierra', ClientType::Hotelero));
-        $this->assertSame('CLAN-001', CodigoCliente::proponer('Andino 24', null));
-        $this->assertNull(CodigoCliente::proponer(' ', ClientType::Hotelero));
+        $this->assertSame('CLHOOS-001', Codigo::paraCliente('Óptica de la Sierra', ClientType::Hotelero));
+        $this->assertSame('CLAN-001', Codigo::paraCliente('Andino 24', null));
+        $this->assertNull(Codigo::paraCliente(' ', ClientType::Hotelero));
     }
 
     public function test_initials_skip_the_word_that_repeats_the_type(): void
     {
-        $this->assertSame('CLHOCR-001', CodigoCliente::proponer('Hotel Casa Real', ClientType::Hotelero));
-        $this->assertSame('CLDISN-001', CodigoCliente::proponer('Distribuidora Sierra Norte', ClientType::Distribuidor));
-        $this->assertSame('CLFRHC-001', CodigoCliente::proponer('Hotel Casa Real', ClientType::Franquiciado));
-        $this->assertSame('CLHOHO-001', CodigoCliente::proponer('Hotel', ClientType::Hotelero));
+        $this->assertSame('CLHOCR-001', Codigo::paraCliente('Hotel Casa Real', ClientType::Hotelero));
+        $this->assertSame('CLDISN-001', Codigo::paraCliente('Distribuidora Sierra Norte', ClientType::Distribuidor));
+        $this->assertSame('CLFRHC-001', Codigo::paraCliente('Hotel Casa Real', ClientType::Franquiciado));
+        $this->assertSame('CLHOHO-001', Codigo::paraCliente('Hotel', ClientType::Hotelero));
     }
 
     public function test_searches_by_part_of_the_code_in_list_and_top_bar(): void
@@ -189,7 +189,7 @@ class ClienteResourceTest extends TestCase
             ->assertFormSet(['codigo' => 'CLIM-001'])
             ->assertHasNoFormErrors(['codigo'])
             ->set('data.codigo', 'CLIM')
-            ->assertSee('El código debe tener letras, guion y número, como CLIM-001. Le sugiero CLIM-001.')
+            ->assertSee('El código debe tener letras, guion y número, como CLFRJP-001. Le sugiero CLIM-001.')
             ->set('data.codigo', '12-CLIM')
             ->assertHasFormErrors(['codigo']);
     }
@@ -216,12 +216,12 @@ class ClienteResourceTest extends TestCase
             Cliente::factory()->create(['codigo' => $codigo]);
         }
 
-        $this->assertSame('CLIM-011', CodigoCliente::siguiente('clim-001'));
-        $this->assertSame('CLAB-001', CodigoCliente::siguiente('CLAB'));
-        $this->assertNull(CodigoCliente::siguiente('123'));
+        $this->assertSame('CLIM-011', Codigo::siguiente('clim-001'));
+        $this->assertSame('CLAB-001', Codigo::siguiente('CLAB'));
+        $this->assertNull(Codigo::siguiente('123'));
 
         Cliente::factory()->create(['codigo' => 'CL-999']);
-        $this->assertSame('CL-1000', CodigoCliente::siguiente('CL-999'));
+        $this->assertSame('CL-1000', Codigo::siguiente('CL-999'));
     }
 
     public function test_imported_client_with_bad_ruc_and_repeated_code_can_still_be_edited(): void

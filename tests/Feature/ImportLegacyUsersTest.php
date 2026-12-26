@@ -99,6 +99,8 @@ class ImportLegacyUsersTest extends TestCase
         $this->assertTrue(Hash::check('asesor1', $asesora->password));
         $this->assertSame('Durán', $asesora->ciudad);
         $this->assertSame('duran', $asesora->ciudad_slug);
+        $this->assertSame('COAS-001', $asesora->codigo);
+        $this->assertNull($cliente->codigo);
 
         $jefe = User::where('legacy_id', 12)->firstOrFail();
         $this->assertSame(UserType::Superusuario, $jefe->tipo_usuario);

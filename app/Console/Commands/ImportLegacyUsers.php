@@ -8,6 +8,7 @@ use App\Enums\UserType;
 use App\Models\Role;
 use App\Models\User;
 use App\Support\Access;
+use App\Support\Codigo;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -21,6 +22,7 @@ use Illuminate\Support\Str;
  *   (texto plano). Así cada usuario entra con su clave de siempre.
  * - Tipo, estado, tipo de cliente y rol se leen de las columnas de texto
  *   (tipo_usuario, status, tipo_cliente, rol_empresa); los ids viejos son solo respaldo.
+ * - Al personal sin código se le asigna uno (COAT-001); el de los clientes lo trae legacy:importar-clientes.
  * - La ciudad se copia como texto (desde la tabla `ciudad` por ciudad_id).
  * - Es idempotente (empareja por legacy_id o correo) y nunca escribe en la base antigua.
  */
@@ -104,6 +106,9 @@ class ImportLegacyUsers extends Command
                     $user->password = $plain; // el cast 'hashed' la cifra
                 } elseif (! $user->exists) {
                     $user->password = Str::password(24); // se reemplaza abajo por el hash original
+                }
+                if ($type !== UserType::Cliente) {
+                    $user->codigo ??= Codigo::paraColaborador($user->name);
                 }
                 $user->save();
 

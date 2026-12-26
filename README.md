@@ -22,6 +22,8 @@ Cada usuario tiene un **tipo** (`cliente`, `empresa`, `superusuario`) y un **est
 
 La **ciudad** es texto libre, sin tabla aparte: el formulario sugiere las ciudades ya registradas y, si se escribe una nueva, se guarda con formato ("santo domingo" → "Santo Domingo") y se compara por slug para no duplicarla ("DURAN" reutiliza "Durán").
 
+El personal tiene un **código** (Ana Torres → `COAT-001`), igual para administradores, que se propone al escribir el nombre y no se repite ni entre el personal ni con los clientes. La importación se lo asigna a quien no tenga.
+
 ## Roles y permisos
 
 Los roles se administran en `/admin/roles` (permiso `roles.gestionar`). Un usuario puede tener varios y se suman los permisos de todos.

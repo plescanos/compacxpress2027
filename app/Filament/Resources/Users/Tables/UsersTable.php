@@ -11,13 +11,24 @@ use Filament\Actions\EditAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class UsersTable
 {
     public static function configure(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('cliente'))
             ->columns([
+                TextColumn::make('codigo')
+                    ->label('Código')
+                    ->state(fn (User $record): ?string => $record->tipo_usuario === UserType::Cliente ? $record->cliente?->codigo : $record->codigo)
+                    ->placeholder('—')
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->where(
+                        fn (Builder $query): Builder => $query
+                            ->whereLike('codigo', "%{$search}%")
+                            ->orWhereHas('cliente', fn (Builder $query): Builder => $query->whereLike('codigo', "%{$search}%"))
+                    )),
                 TextColumn::make('name')
                     ->label('Nombre')
                     ->searchable()

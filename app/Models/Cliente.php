@@ -3,7 +3,7 @@
 namespace App\Models;
 
 use App\Enums\UserType;
-use App\Support\CodigoCliente;
+use App\Support\Codigo;
 use Database\Factories\ClienteFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -46,7 +46,7 @@ class Cliente extends Model
 
     protected function codigo(): Attribute
     {
-        return Attribute::set(fn (?string $value): ?string => CodigoCliente::normalizar($value));
+        return Attribute::set(fn (?string $value): ?string => Codigo::normalizar($value));
     }
 
     /** Usuario con el que el cliente entra al portal. */
