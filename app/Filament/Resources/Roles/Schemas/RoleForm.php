@@ -5,10 +5,14 @@ namespace App\Filament\Resources\Roles\Schemas;
 use App\Models\Role;
 use App\Support\Access;
 use Closure;
+use Filament\Actions\Action;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Arr;
 
 class RoleForm
@@ -32,6 +36,17 @@ class RoleForm
                             ->label('Descripción')
                             ->maxLength(255),
                     ]),
+                Actions::make([
+                    Action::make('seleccionarTodosLosPermisos')
+                        ->label('Seleccionar todos los permisos')
+                        ->icon(Heroicon::OutlinedCheckCircle)
+                        ->action(fn (Set $set) => self::marcar($set, true)),
+                    Action::make('quitarTodosLosPermisos')
+                        ->label('Quitar todos')
+                        ->icon(Heroicon::OutlinedXCircle)
+                        ->color('gray')
+                        ->action(fn (Set $set) => self::marcar($set, false)),
+                ]),
                 ...self::permisos(),
             ]);
     }
@@ -60,6 +75,14 @@ class RoleForm
             fn (array $grupo): array => array_values(array_intersect($grupo['permisos'], $actuales)),
             Access::GROUPS,
         );
+    }
+
+    /** Marca o desmarca los permisos de todos los grupos; no se guarda hasta pulsar Guardar. */
+    private static function marcar(Set $set, bool $marcados): void
+    {
+        foreach (Access::GROUPS as $clave => $grupo) {
+            $set("permisos.{$clave}", $marcados ? $grupo['permisos'] : []);
+        }
     }
 
     /** @return list<Section> */

@@ -15,6 +15,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Support\Access;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Arr;
@@ -89,6 +90,27 @@ class RoleManagementTest extends TestCase
             ->assertTableColumnStateSet('creado_por', $this->admin->name, Role::findByName('contabilidad'))
             ->assertTableColumnStateSet('creado_por', 'Default', Role::findByName('gerente'))
             ->assertTableColumnStateSet('creado_por', 'Sin registro', $sinRegistro);
+    }
+
+    public function test_all_permissions_can_be_selected_and_cleared_at_once(): void
+    {
+        User::factory()->empresa()->create()->assignRole('it');
+        $cliente = Role::findByName('cliente');
+
+        $page = Livewire::test(EditRole::class, ['record' => $cliente->getRouteKey()])
+            ->callAction(TestAction::make('seleccionarTodosLosPermisos')->schemaComponent())
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertPermissions(array_keys(Access::PERMISSIONS), $cliente);
+
+        // Tener todos los permisos no abre el rol IT.
+        $user = User::factory()->empresa()->create()->assignRole('cliente');
+        $this->assertFalse($user->can('update', Role::findByName('it')));
+
+        $page->callAction(TestAction::make('quitarTodosLosPermisos')->schemaComponent())
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertPermissions([], $cliente);
     }
 
     public function test_role_names_cannot_be_repeated(): void
