@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\ClientType;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
+use App\Support\Access;
 use App\Support\Ciudad;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
@@ -62,6 +63,29 @@ class User extends Authenticatable implements FilamentUser
     public function isSuperusuario(): bool
     {
         return $this->tipo_usuario === UserType::Superusuario;
+    }
+
+    public function isIt(): bool
+    {
+        return $this->hasRole(Access::ROLE_IT);
+    }
+
+    /**
+     * Puede cambiar el rol IT, asignarlo y editar a quien lo tiene: solo alguien de IT.
+     * Si no queda ningún usuario de IT activo, un superusuario puede nombrar al primero.
+     */
+    public function canManageIt(): bool
+    {
+        return $this->isIt() || ($this->isSuperusuario() && ! self::hasActiveIt());
+    }
+
+    private static function hasActiveIt(): bool
+    {
+        return self::query()
+            ->active()
+            ->where('tipo_usuario', '!=', UserType::Cliente)
+            ->whereHas('roles', fn (Builder $query): Builder => $query->where('name', Access::ROLE_IT))
+            ->exists();
     }
 
     public function scopeActive(Builder $query): Builder

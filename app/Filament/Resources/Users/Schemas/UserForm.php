@@ -5,6 +5,8 @@ namespace App\Filament\Resources\Users\Schemas;
 use App\Enums\ClientType;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
+use App\Models\User;
+use App\Support\Access;
 use App\Support\Ciudad;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -14,6 +16,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\FontWeight;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 
 class UserForm
@@ -66,6 +69,10 @@ class UserForm
                             ->label('Tipo de usuario')
                             ->options(UserType::class)
                             ->default(UserType::Cliente)
+                            // Solo un superusuario puede nombrar a otro.
+                            ->disableOptionWhen(fn (string $value, ?User $record): bool => $value === UserType::Superusuario->value
+                                && ! $record?->isSuperusuario()
+                                && ! Auth::user()?->isSuperusuario())
                             ->required()
                             ->live()
                             ->native(false),
@@ -84,9 +91,18 @@ class UserForm
                             ->visible(fn (Get $get): bool => in_array($get('tipo_usuario'), [UserType::Cliente, UserType::Cliente->value], true)),
                         Select::make('roles')
                             ->label('Roles')
-                            ->relationship('roles', 'name')
+                            ->relationship(
+                                'roles',
+                                'etiqueta',
+                                // Solo alguien de IT puede asignar el rol IT.
+                                fn (Builder $query): Builder => $query->when(
+                                    ! Auth::user()?->canManageIt(),
+                                    fn (Builder $query): Builder => $query->where('name', '!=', Access::ROLE_IT),
+                                ),
+                            )
                             ->multiple()
                             ->preload()
+                            ->helperText('Puede tener varios roles: se suman los permisos de todos.')
                             ->visible(fn (): bool => Auth::user()?->can('roles.gestionar') ?? false)
                             ->columnSpanFull(),
                     ]),

@@ -128,6 +128,17 @@ class ImportLegacyUsersTest extends TestCase
         $this->assertSame(6, User::count());
     }
 
+    public function test_importing_again_keeps_roles_changed_in_admin(): void
+    {
+        $this->artisan('legacy:importar-usuarios')->assertSuccessful();
+        $asesora = User::role('asesor')->firstOrFail();
+        $asesora->syncRoles(['facturacion', 'despacho']);
+
+        $this->artisan('legacy:importar-usuarios')->assertSuccessful();
+
+        $this->assertEqualsCanonicalizing(['facturacion', 'despacho'], $asesora->fresh()->getRoleNames()->all());
+    }
+
     public function test_dry_run_saves_nothing(): void
     {
         $this->artisan('legacy:importar-usuarios', ['--dry-run' => true])->assertSuccessful();

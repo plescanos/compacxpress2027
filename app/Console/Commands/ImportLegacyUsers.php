@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Enums\ClientType;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
+use App\Models\Role;
 use App\Models\User;
 use App\Support\Access;
 use Illuminate\Console\Command;
@@ -12,7 +13,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
-use Spatie\Permission\Models\Role;
 
 /**
  * Importa la tabla `usuarios` de la base actual del extranet.
@@ -112,7 +112,8 @@ class ImportLegacyUsers extends Command
                     DB::table('users')->where('id', $user->id)->update(['password' => $hash]);
                 }
 
-                if ($role !== null) {
+                // Si el usuario ya tiene roles se respetan: pudieron cambiarse en /admin.
+                if ($role !== null && $user->roles()->doesntExist()) {
                     Role::findOrCreate($role, 'web');
                     $user->syncRoles([$role]);
                 }
@@ -168,7 +169,7 @@ class ImportLegacyUsers extends Command
 
         if ($texto !== '') {
             $rol = config('legacy.rol_empresa')[$texto] ?? $texto;
-            if (! array_key_exists($rol, Access::ROLES)) {
+            if (! array_key_exists($rol, Access::ROLES) && Role::where('name', $rol)->doesntExist()) {
                 $this->problem($row, "rol \"{$rol}\" no existe en el sistema nuevo: se crea sin permisos");
             }
 
