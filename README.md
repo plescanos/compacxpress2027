@@ -8,7 +8,7 @@ Nueva versión del extranet de Compac, reescrita en **Laravel 13 + Filament 5** 
 |---|--------|--------|
 | 1 | Acceso: usuarios, roles, paneles, importación de usuarios antiguos | Listo para revisión |
 | 2 | Gestión de roles y permisos | Listo para revisión |
-| 3 | Clientes | Pendiente |
+| 3 | Clientes y portada del portal | Listo para revisión |
 | 4 | Catálogo de productos | Pendiente |
 | 5 | Órdenes de compra (aprobación → producción → facturación → despacho) | Pendiente |
 | 6 | Precios y listas de precios | Pendiente (se define después) |
@@ -20,7 +20,9 @@ Nueva versión del extranet de Compac, reescrita en **Laravel 13 + Filament 5** 
 
 Cada usuario tiene un **tipo** (`cliente`, `empresa`, `superusuario`) y un **estado** (`activo`, `inactivo`), guardados como palabras. El tipo decide a qué panel entra, y uno o más **roles** (`gerente`, `it`, `jefe_comercial`, `asesor`, `asistente_administrativo`, `produccion`, `facturacion`, `despacho`, `cliente`) (`spatie/laravel-permission`) que deciden qué puede hacer. Los permisos se validan en el servidor con policies. Un usuario inactivo no entra a ningún panel. Los usuarios no se borran, se desactivan.
 
-La **ciudad** es texto libre, sin tabla aparte: el formulario sugiere las ciudades ya registradas y, si se escribe una nueva, se guarda con formato ("santo domingo" → "Santo Domingo") y se compara por slug para no duplicarla ("DURAN" reutiliza "Durán").
+La **ciudad** es texto, sin tabla aparte. En la base se guarda como slug con guion bajo (`santo_domingo`), así "DURAN" y "Durán" son la misma, y en pantalla se muestra el nombre. Al escribir, el formulario sugiere las ciudades ya registradas y, si ninguna coincide, las del Ecuador (`config/ciudades.php`, datos de GeoNames); si tampoco está ahí, se puede agregar.
+
+El personal tiene un **código** (Ana Torres → `COAT-001`), igual para administradores, que se propone al escribir el nombre y no se repite ni entre el personal ni con los clientes. La importación se lo asigna a quien no tenga.
 
 ## Roles y permisos
 
@@ -30,6 +32,18 @@ Los roles se administran en `/admin/roles` (permiso `roles.gestionar`). Un usuar
 - Los roles del sistema no se pueden borrar, porque el código y la importación los usan por su nombre interno. Los personalizados se borran cuando ningún usuario los tiene.
 - El rol `it` está bloqueado: solo un usuario de IT puede cambiarlo, asignarlo o quitarlo, y editar a quien lo tiene. Ni el gerente ni un superusuario sin ese rol pueden. Si no queda ningún usuario de IT activo, un superusuario puede nombrar al primero.
 - Un superusuario conserva todos los permisos aunque se editen los roles, y solo otro superusuario puede nombrarlo o editarlo.
+
+## Clientes
+
+Se administran en `/admin/clientes`: `clientes.ver` permite consultarlos y `clientes.gestionar`, crearlos y editarlos. No se borran, se desactivan.
+
+- Los datos comerciales están en la tabla `clientes`; los de acceso (nombre, correo, clave, estado, tipo y ciudad) siguen en `users`. Cada usuario de tipo cliente tiene su registro en `clientes`, que se crea solo al guardarlo, y el formulario edita las dos tablas a la vez.
+- El código de cliente lleva letras, guion y número (el guion se pone solo si falta) y no se puede repetir: al escribir uno usado, el formulario avisa quién lo tiene y sugiere el siguiente (CLIM-001 → CLIM-002).
+- Al crear un cliente, el código se propone solo: `CL`, letras del tipo (`ClientType::prefijoCodigo()`), iniciales del nombre comercial y el número que sigue al último de esa serie (franquiciado Juan Pérez → CLFRJP-001; Hotel Casa Real, hotelero → CLHOCR-001, porque "Hotel" ya está en el tipo). Si se escribe uno a mano, ya no cambia solo. Al editar tampoco: si cambian el nombre o el tipo, un aviso (`App\Filament\Forms\Aviso`, reutilizable) pide elegir entre cambiarlo o mantenerlo, y se pregunta antes de guardar si no se eligió.
+- El código y el RUC (10 o 13 dígitos) se validan solo cuando cambian: los clientes importados conservan su código, aunque esté repetido o no tenga guion, y se pueden editar.
+- Límite de crédito y plazo de pago son opcionales. Para quitarlos: su migración (`add_credito_to_clientes_table`), su sección en `ClienteForm` y las dos columnas en el modelo `Cliente`.
+
+La portada de `/portal` muestra los accesos del cliente. Se definen en `App\Filament\Portal\Pages\Inicio::accesos()`: el que no tiene `url` aparece como "Próximamente".
 
 ## Instalación local
 
@@ -55,6 +69,17 @@ php artisan legacy:importar-usuarios
 ```
 
 Si la columna `password` ya tiene la clave cifrada, se copia tal cual; si no, se cifra `old_password`. Así cada usuario entra con su clave de siempre. El tipo, estado, tipo de cliente y rol se leen de las columnas de texto (`tipo_usuario`, `status`, `tipo_cliente`, `rol_empresa`), y la ciudad se copia como texto. Se puede repetir sin duplicar. Los correos vacíos o repetidos se omiten y se listan para revisión.
+
+### Datos comerciales de los clientes
+
+Después de importar los usuarios:
+
+```bash
+php artisan legacy:importar-clientes --dry-run
+php artisan legacy:importar-clientes
+```
+
+`asesor_id` vale 1 por defecto en la tabla antigua, así que ese valor se importa como "sin asesor" (se cambia en `config/legacy.php`). Al repetir la importación, los datos antiguos reemplazan los editados en el sistema nuevo, menos los de crédito. La base antigua solo se lee.
 
 ## Pruebas
 

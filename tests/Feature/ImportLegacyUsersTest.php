@@ -88,7 +88,7 @@ class ImportLegacyUsersTest extends TestCase
         $this->assertSame(UserType::Cliente, $cliente->tipo_usuario);
         $this->assertSame(UserStatus::Activo, $cliente->status);
         $this->assertSame(ClientType::Corporativo, $cliente->tipo_cliente);
-        $this->assertSame('Guayaquil', $cliente->ciudad);
+        $this->assertSame('guayaquil', $cliente->ciudad);
         $this->assertSame($this->hashExistente, $cliente->password, 'el hash existente se copia sin recifrar');
         $this->assertTrue(Hash::check('clave-de-jetstream', $cliente->password));
         $this->assertTrue($cliente->hasRole('cliente'));
@@ -97,8 +97,9 @@ class ImportLegacyUsersTest extends TestCase
         $asesora = User::where('legacy_id', 11)->firstOrFail();
         $this->assertTrue($asesora->hasRole('asesor'));
         $this->assertTrue(Hash::check('asesor1', $asesora->password));
-        $this->assertSame('Durán', $asesora->ciudad);
-        $this->assertSame('duran', $asesora->ciudad_slug);
+        $this->assertSame('duran', $asesora->ciudad);
+        $this->assertSame('COAS-001', $asesora->codigo);
+        $this->assertNull($cliente->codigo);
 
         $jefe = User::where('legacy_id', 12)->firstOrFail();
         $this->assertSame(UserType::Superusuario, $jefe->tipo_usuario);

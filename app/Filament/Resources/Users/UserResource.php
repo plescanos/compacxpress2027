@@ -38,6 +38,12 @@ class UserResource extends Resource
         return UsersTable::configure($table);
     }
 
+    /** @return list<string> */
+    public static function getGloballySearchableAttributes(): array
+    {
+        return ['name', 'codigo', 'email'];
+    }
+
     public static function getRelations(): array
     {
         return [

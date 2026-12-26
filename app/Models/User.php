@@ -7,18 +7,21 @@ use App\Enums\UserStatus;
 use App\Enums\UserType;
 use App\Support\Access;
 use App\Support\Ciudad;
+use App\Support\Codigo;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Spatie\Permission\Traits\HasRoles;
 
-#[Fillable(['name', 'email', 'password', 'tipo_usuario', 'tipo_cliente', 'status', 'phone', 'ciudad', 'legacy_id'])]
+#[Fillable(['name', 'email', 'password', 'tipo_usuario', 'tipo_cliente', 'status', 'phone', 'ciudad', 'codigo', 'legacy_id'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable implements FilamentUser
 {
@@ -53,6 +56,24 @@ class User extends Authenticatable implements FilamentUser
             'portal' => $this->tipo_usuario === UserType::Cliente,
             default => false,
         };
+    }
+
+    /** Código del personal. El de un cliente está en su registro de `clientes`. */
+    protected function codigo(): Attribute
+    {
+        return Attribute::set(fn (?string $value): ?string => Codigo::normalizar($value));
+    }
+
+    /** Se guarda como slug ("santo_domingo"); para mostrarla, Ciudad::nombre(). */
+    protected function ciudad(): Attribute
+    {
+        return Attribute::set(fn (?string $value): ?string => Ciudad::slug($value));
+    }
+
+    /** Datos comerciales, solo para usuarios de tipo cliente. */
+    public function cliente(): HasOne
+    {
+        return $this->hasOne(Cliente::class);
     }
 
     public function isActive(): bool
@@ -95,11 +116,12 @@ class User extends Authenticatable implements FilamentUser
 
     protected static function booted(): void
     {
-        // Normaliza la ciudad y la empareja por slug con las ya registradas.
-        static::saving(function (User $user): void {
-            if ($user->isDirty('ciudad')) {
-                $user->ciudad = Ciudad::resolver($user->ciudad);
-                $user->ciudad_slug = Ciudad::slug($user->ciudad);
+        // Todo usuario de tipo cliente aparece en Clientes, se cree donde se cree.
+        static::saved(function (User $user): void {
+            $esCliente = ($user->tipo_usuario ?? UserType::Cliente) === UserType::Cliente;
+
+            if ($esCliente && ($user->wasRecentlyCreated || $user->wasChanged('tipo_usuario'))) {
+                $user->cliente()->firstOrCreate();
             }
         });
     }

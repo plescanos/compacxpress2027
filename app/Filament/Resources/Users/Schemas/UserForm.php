@@ -5,14 +5,19 @@ namespace App\Filament\Resources\Users\Schemas;
 use App\Enums\ClientType;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
+use App\Filament\Forms\CampoCiudad;
+use App\Filament\Forms\CampoCodigo;
 use App\Models\User;
 use App\Support\Access;
-use App\Support\Ciudad;
+use App\Support\Codigo;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\FontWeight;
 use Filament\Support\Icons\Heroicon;
@@ -25,13 +30,30 @@ class UserForm
     {
         return $schema
             ->components([
+                Callout::make('¿Va a crear un cliente?')
+                    ->description('Es mejor hacerlo desde Clientes: ahí llena todos sus datos y su usuario se crea solo. Si lo crea aquí, también aparecerá en Clientes, pero tendrá que completar allá el código, el RUC, el asesor y lo demás.')
+                    ->info()
+                    ->visibleOn('create')
+                    ->columnSpanFull(),
                 Section::make('Datos de acceso')
                     ->columns(2)
                     ->schema([
                         TextInput::make('name')
                             ->label('Nombre')
                             ->required()
+                            ->live(debounce: 500)
+                            ->afterStateUpdated(fn (Get $get, Set $set, HasSchemas $livewire) => CampoCodigo::proponer($get, $set, $livewire, self::codigoPropuesto($get)))
                             ->maxLength(255),
+                        CampoCodigo::make('codigo')
+                            ->propuesta(
+                                self::codigoPropuesto(...),
+                                guardada: fn (User $record): ?string => Codigo::paraColaborador($record->name),
+                                motivo: fn (Get $get, User $record): string => "Cambió el nombre de {$record->name} a {$get('name')}.",
+                                ejemplo: 'COAT-001',
+                                ayudaAlCrear: 'Se propone solo: CO, iniciales del nombre y un número. Ej.: Ana Torres, COAT-001. Puede cambiarlo, sin repetir.',
+                            )
+                            ->visible(fn (Get $get): bool => ! self::esCliente($get('tipo_usuario'))),
+                        CampoCodigo::aviso(),
                         TextInput::make('email')
                             ->label('Correo')
                             ->email()
@@ -42,11 +64,7 @@ class UserForm
                             ->label('Celular')
                             ->tel()
                             ->maxLength(30),
-                        TextInput::make('ciudad')
-                            ->label('Ciudad')
-                            ->maxLength(100)
-                            ->datalist(fn (): array => Ciudad::opciones())
-                            ->helperText('Elija una existente o escriba una nueva; se guarda con formato y sin duplicados.'),
+                        CampoCiudad::make('ciudad'),
                         TextInput::make('password')
                             ->label('Contraseña')
                             ->password()
@@ -60,9 +78,10 @@ class UserForm
                                     ->color('warning')
                                     ->icon(Heroicon::ExclamationTriangle)
                                     ->weight(FontWeight::Medium)
-                                : null),
+                                : Text::make('El sistema no la envía por correo: désela usted a la persona.')),
                     ]),
                 Section::make('Tipo y permisos')
+                    ->description('El tipo decide a qué pantalla entra (administración o portal). Los roles deciden qué puede hacer adentro.')
                     ->columns(2)
                     ->schema([
                         Select::make('tipo_usuario')
@@ -75,7 +94,9 @@ class UserForm
                                 && ! Auth::user()?->isSuperusuario())
                             ->required()
                             ->live()
-                            ->native(false),
+                            ->afterStateUpdated(fn (Get $get, Set $set, HasSchemas $livewire) => CampoCodigo::proponer($get, $set, $livewire, self::codigoPropuesto($get)))
+                            ->native(false)
+                            ->helperText(fn (Get $get, ?User $record): ?string => self::ayudaDelTipo($get('tipo_usuario'), $record)),
                         Select::make('status')
                             ->label('Estado')
                             ->options(UserStatus::class)
@@ -88,7 +109,7 @@ class UserForm
                             ->options(ClientType::class)
                             ->native(false)
                             ->required()
-                            ->visible(fn (Get $get): bool => in_array($get('tipo_usuario'), [UserType::Cliente, UserType::Cliente->value], true)),
+                            ->visible(fn (Get $get): bool => self::esCliente($get('tipo_usuario'))),
                         Select::make('roles')
                             ->label('Roles')
                             ->relationship(
@@ -102,10 +123,34 @@ class UserForm
                             )
                             ->multiple()
                             ->preload()
-                            ->helperText('Puede tener varios roles: se suman los permisos de todos.')
+                            ->helperText('Puede tener varios roles: se suman los permisos de todos. Un cliente nuevo sin rol recibe el rol Cliente.')
                             ->visible(fn (): bool => Auth::user()?->can('roles.gestionar') ?? false)
                             ->columnSpanFull(),
                     ]),
             ]);
+    }
+
+    private static function esCliente(UserType|string|null $tipo): bool
+    {
+        return in_array($tipo, [UserType::Cliente, UserType::Cliente->value], true);
+    }
+
+    /** Solo para el personal: el código de un cliente se pone en Clientes. */
+    private static function codigoPropuesto(Get $get): ?string
+    {
+        return self::esCliente($get('tipo_usuario')) ? null : Codigo::paraColaborador($get('name'));
+    }
+
+    private static function ayudaDelTipo(UserType|string|null $tipo, ?User $record): ?string
+    {
+        $tipo = is_string($tipo) ? UserType::tryFrom($tipo) : $tipo;
+
+        return match (true) {
+            $record?->tipo_usuario === UserType::Cliente && $tipo !== null && $tipo !== UserType::Cliente => 'Dejará de aparecer en Clientes y ya no entrará al portal. Sus datos de cliente se conservan.',
+            $tipo === UserType::Cliente => 'Entra al portal. También aparece en Clientes, donde están su código, RUC, asesor y demás datos.',
+            $tipo === UserType::Empresa => 'Entra a la administración y hace lo que permitan sus roles.',
+            $tipo === UserType::Superusuario => 'Entra a la administración con todos los permisos, tenga o no roles.',
+            default => null,
+        };
     }
 }

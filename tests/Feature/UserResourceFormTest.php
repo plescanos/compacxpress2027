@@ -8,6 +8,7 @@ use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\EditUser;
 use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Filament\Resources\Users\UserResource;
+use App\Models\Cliente;
 use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Facades\Filament;
@@ -47,6 +48,84 @@ class UserResourceFormTest extends TestCase
         Livewire::test(ListUsers::class)
             ->assertTableColumnStateSet('tipo_cliente', ClientType::Franquiciado, $user)
             ->assertSee('Franquiciado');
+    }
+
+    public function test_client_created_in_users_gets_the_client_role_like_in_clientes(): void
+    {
+        Livewire::test(CreateUser::class)
+            ->fillForm([
+                'name' => 'Local Este',
+                'email' => 'este@ejemplo.com',
+                'password' => 'clave-segura-123',
+                'tipo_usuario' => UserType::Cliente->value,
+                'tipo_cliente' => ClientType::Comercial->value,
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $user = User::where('email', 'este@ejemplo.com')->sole();
+        $this->assertSame(['cliente'], $user->getRoleNames()->all());
+        $this->assertNotNull($user->cliente);
+    }
+
+    public function test_staff_code_is_proposed_from_the_name_and_not_for_clients(): void
+    {
+        User::factory()->empresa()->create(['codigo' => 'COAT-001']);
+
+        Livewire::test(CreateUser::class)
+            ->set('data.name', 'Ana Torres')
+            ->assertFormSet(['codigo' => null])
+            ->set('data.tipo_usuario', UserType::Superusuario->value)
+            ->assertFormSet(['codigo' => 'COAT-002'])
+            ->set('data.tipo_usuario', UserType::Empresa->value)
+            ->fillForm(['email' => 'ana@ejemplo.com', 'password' => 'clave-segura-123'])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('COAT-002', User::where('email', 'ana@ejemplo.com')->value('codigo'));
+    }
+
+    public function test_changing_the_name_of_staff_asks_whether_to_change_the_code(): void
+    {
+        $ana = User::factory()->empresa()->create(['name' => 'Ana Torres', 'codigo' => 'COAT-001']);
+
+        Livewire::test(EditUser::class, ['record' => $ana->getRouteKey()])
+            ->set('data.name', 'Ana Vega')
+            ->assertSee(['¿Cambiar el código a COAV-001?', 'Cambió el nombre de Ana Torres a Ana Vega.'])
+            ->call('save')
+            ->assertActionMounted('decidirCodigo')
+            ->callMountedAction();
+
+        $this->assertSame(['Ana Vega', 'COAV-001'], [$ana->fresh()->name, $ana->fresh()->codigo]);
+    }
+
+    public function test_staff_code_cannot_repeat_one_of_staff_or_clients(): void
+    {
+        User::factory()->empresa()->create(['name' => 'Ana Torres', 'codigo' => 'COAT-001']);
+        Cliente::factory()->create(['codigo' => 'CLJP-001', 'nombre_comercial' => 'Juan Pérez']);
+
+        Livewire::test(CreateUser::class)
+            ->set('data.tipo_usuario', UserType::Empresa->value)
+            ->set('data.codigo', 'coat001')
+            ->assertSee('El código COAT-001 ya existe (Ana Torres). Le sugiero COAT-002.')
+            ->set('data.codigo', 'CLJP-001')
+            ->assertSee('El código CLJP-001 ya existe (Juan Pérez). Le sugiero CLJP-002.')
+            ->fillForm(['name' => 'Otra', 'email' => 'otra@ejemplo.com', 'password' => 'clave-segura-123'])
+            ->call('create')
+            ->assertHasFormErrors(['codigo']);
+    }
+
+    public function test_list_shows_and_searches_codes_of_staff_and_clients(): void
+    {
+        $ana = User::factory()->empresa()->create(['codigo' => 'COAT-001']);
+        $juan = Cliente::factory()->create(['codigo' => 'CLJP-001'])->user;
+
+        Livewire::test(ListUsers::class)
+            ->assertTableColumnStateSet('codigo', 'COAT-001', $ana)
+            ->assertTableColumnStateSet('codigo', 'CLJP-001', $juan)
+            ->searchTable('CLJP')
+            ->assertCanSeeTableRecords([$juan])
+            ->assertCanNotSeeTableRecords([$ana]);
     }
 
     public function test_client_type_is_required_for_clients(): void

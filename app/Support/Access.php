@@ -27,9 +27,9 @@ final class Access
         'usuarios.ver' => 'Ver usuarios',
         'usuarios.gestionar' => 'Crear, editar y desactivar usuarios',
         'roles.gestionar' => 'Crear, editar y asignar roles',
-        // Se usarán en los próximos módulos:
         'clientes.ver' => 'Ver clientes',
-        'clientes.gestionar' => 'Gestionar clientes',
+        'clientes.gestionar' => 'Crear, editar y desactivar clientes',
+        // Se usarán en los próximos módulos:
         'productos.ver' => 'Ver productos',
         'productos.gestionar' => 'Gestionar productos',
         'oc.ver' => 'Ver órdenes de compra',
@@ -54,7 +54,7 @@ final class Access
         ],
         'clientes' => [
             'titulo' => 'Clientes',
-            'disponible' => false,
+            'disponible' => true,
             'permisos' => ['clientes.ver', 'clientes.gestionar'],
         ],
         'productos' => [

@@ -2,7 +2,7 @@
 
 /*
 | Correspondencias con la base del extranet actual, usadas por
-| `php artisan legacy:importar-usuarios`. Los textos (tipo_usuario, tipo_cliente,
+| `php artisan legacy:importar-usuarios` y `legacy:importar-clientes`. Los textos (tipo_usuario, tipo_cliente,
 | rol_empresa, status) se comparan sin mayúsculas ni tildes; los ids numéricos solo se
 | usan cuando el texto está vacío.
 */
@@ -39,5 +39,9 @@ return [
     ],
     'inactive_status_ids' => [4],
     'department_roles' => [3 => 'asesor'],
+
+    // `usuarios.asesor_id` trae este valor por defecto, así que no indica una asignación real:
+    // esos clientes se importan sin asesor. Ponga null si ese usuario sí es asesor de verdad.
+    'asesor_id_por_defecto' => 1,
 
 ];

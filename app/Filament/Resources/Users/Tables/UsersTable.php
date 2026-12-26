@@ -11,13 +11,24 @@ use Filament\Actions\EditAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class UsersTable
 {
     public static function configure(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('cliente'))
             ->columns([
+                TextColumn::make('codigo')
+                    ->label('Código')
+                    ->state(fn (User $record): ?string => $record->tipo_usuario === UserType::Cliente ? $record->cliente?->codigo : $record->codigo)
+                    ->placeholder('—')
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->where(
+                        fn (Builder $query): Builder => $query
+                            ->whereLike('codigo', "%{$search}%")
+                            ->orWhereHas('cliente', fn (Builder $query): Builder => $query->whereLike('codigo', "%{$search}%"))
+                    )),
                 TextColumn::make('name')
                     ->label('Nombre')
                     ->searchable()
@@ -45,7 +56,8 @@ class UsersTable
                     ->toggleable(),
                 TextColumn::make('ciudad')
                     ->label('Ciudad')
-                    ->searchable()
+                    ->formatStateUsing(fn (string $state): ?string => Ciudad::nombre($state))
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->whereLike('ciudad', '%'.(Ciudad::slug($search) ?? $search).'%'))
                     ->sortable()
                     ->toggleable(),
                 TextColumn::make('roles.etiqueta')
@@ -73,7 +85,7 @@ class UsersTable
                     ->options(ClientType::class),
                 SelectFilter::make('ciudad')
                     ->label('Ciudad')
-                    ->options(fn (): array => array_combine(Ciudad::opciones(), Ciudad::opciones()) ?: []),
+                    ->options(fn (): array => Ciudad::opciones()),
                 SelectFilter::make('roles')
                     ->label('Rol')
                     ->relationship('roles', 'etiqueta'),
