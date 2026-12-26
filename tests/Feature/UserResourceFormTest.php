@@ -73,4 +73,14 @@ class UserResourceFormTest extends TestCase
 
         $this->assertNull(User::where('email', 'factura@ejemplo.com')->value('tipo_cliente'));
     }
+
+    public function test_client_type_column_shows_na_for_staff_and_pending_for_clients_without_type(): void
+    {
+        $empresa = User::factory()->empresa()->create();
+        $clienteSinTipo = User::factory()->cliente()->create(['tipo_cliente' => null]);
+
+        Livewire::test(ListUsers::class)
+            ->assertTableColumnStateSet('tipo_cliente', 'N/A', $empresa)
+            ->assertTableColumnStateSet('tipo_cliente', 'Sin asignar', $clienteSinTipo);
+    }
 }

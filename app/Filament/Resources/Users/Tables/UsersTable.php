@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Users\Tables;
 use App\Enums\ClientType;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
+use App\Models\User;
 use App\Support\Ciudad;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\TextColumn;
@@ -31,7 +32,16 @@ class UsersTable
                 TextColumn::make('tipo_cliente')
                     ->label('Tipo de cliente')
                     ->badge()
-                    ->placeholder('—')
+                    ->state(fn (User $record): ClientType|string => match (true) {
+                        $record->tipo_usuario !== UserType::Cliente => 'N/A',
+                        $record->tipo_cliente === null => 'Sin asignar',
+                        default => $record->tipo_cliente,
+                    })
+                    ->color(fn (ClientType|string $state): string => match ($state) {
+                        'N/A' => 'gray',
+                        'Sin asignar' => 'warning',
+                        default => 'primary',
+                    })
                     ->toggleable(),
                 TextColumn::make('ciudad')
                     ->label('Ciudad')
