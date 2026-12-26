@@ -28,11 +28,6 @@ class RolesTable
                     ->label('Usuarios')
                     ->counts('users')
                     ->sortable(),
-                TextColumn::make('origen')
-                    ->label('Origen')
-                    ->badge()
-                    ->state(fn (Role $record): string => $record->isSystem() ? 'Del sistema' : 'Personalizado')
-                    ->color(fn (string $state): string => $state === 'Personalizado' ? 'primary' : 'gray'),
             ])
             ->defaultSort('etiqueta')
             ->recordActions([
