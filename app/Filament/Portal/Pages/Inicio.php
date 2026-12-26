@@ -41,7 +41,7 @@ class Inicio extends Dashboard
         return [
             [
                 'titulo' => 'Nueva orden',
-                'descripcion' => 'Elija sus productos y envíe su pedido.',
+                'descripcion' => 'Arme su pedido y envíelo a Compac.',
                 'icono' => Heroicon::OutlinedShoppingCart,
                 'url' => null,
             ],
