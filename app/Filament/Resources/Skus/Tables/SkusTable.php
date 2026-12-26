@@ -108,7 +108,7 @@ class SkusTable
             ])
             ->emptyStateIcon(Heroicon::OutlinedCube)
             ->emptyStateHeading('Todavía no hay SKU')
-            ->emptyStateDescription('Cree el primero con el botón de arriba, o pida a IT que los cargue desde un archivo.');
+            ->emptyStateDescription('Cree el primero con "Crear SKU" o traiga todos juntos con "Cargar SKU".');
     }
 
     /** $12.50, o con el tercer decimal solo si lo tiene. */

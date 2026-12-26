@@ -22,6 +22,14 @@ trait MuestraImportacion
             $this->warn('Se guardan, pero conviene revisarlas:');
             $this->table(['Fila', 'Código', 'Aviso'], $importador->avisos);
         }
+        if ($importador->tablasQueFaltan !== []) {
+            $this->warn('Faltan tablas para convertir ids en palabras. Expórtelas a la misma carpeta y repita:');
+            $this->table(['Tabla', 'SKU que la necesitan'], collect($importador->tablasQueFaltan)->map(fn (int $cantidad, string $tabla): array => [$tabla, $cantidad])->values()->all());
+        }
+        if ($importador->cambiosDePrecio !== []) {
+            $this->info('Cambian de precio:');
+            $this->table(['Fila', 'Código', 'Antes', 'Después'], $importador->cambiosDePrecio);
+        }
         if ($importador->etiquetadas !== []) {
             $this->info('Estas subcategorías no son un tamaño: pasan a ser etiquetas de sus SKU.');
             $this->table(['Etiqueta', 'SKU'], collect($importador->etiquetadas)->map(fn (int $cantidad, string $nombre): array => [$nombre, $cantidad])->values()->all());

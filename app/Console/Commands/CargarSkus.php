@@ -3,11 +3,9 @@
 namespace App\Console\Commands;
 
 use App\Console\Concerns\MuestraImportacion;
-use App\Support\ImportadorSkus;
+use App\Support\CargaSkus;
 use App\Support\LectorTabla;
 use Illuminate\Console\Command;
-use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
@@ -33,11 +31,9 @@ class CargarSkus extends Command
         $ruta = rtrim($this->argument('archivo'), '/');
         $fotos = $this->option('fotos');
 
-        $nivel = DB::transactionLevel();
-
         try {
             $carpeta = is_dir($ruta) ? $ruta : dirname($ruta);
-            $archivo = is_dir($ruta) ? $this->tabla($ruta, 'productos') : (is_file($ruta) ? $ruta : null);
+            $archivo = is_dir($ruta) ? $this->tabla($ruta, CargaSkus::PRODUCTOS) : (is_file($ruta) ? $ruta : null);
 
             if ($archivo === null) {
                 throw new RuntimeException(is_dir($ruta) ? "No hay productos.csv ni productos.xlsx en {$ruta}" : "No existe el archivo {$ruta}");
@@ -46,26 +42,12 @@ class CargarSkus extends Command
                 throw new RuntimeException("No existe la carpeta de fotos {$fotos}");
             }
 
-            $importador = new ImportadorSkus(
-                collect(['categoria_productos', 'subcategoria_productos', 'marca', 'status_producto', 'grupo_sku', 'peso_sku'])
-                    ->mapWithKeys(fn (string $tabla): array => [$tabla => $this->filas($carpeta, $tabla)->keyBy('id')])
-                    ->all(),
+            $importador = CargaSkus::ejecutar(
+                [CargaSkus::PRODUCTOS => $archivo, ...collect(CargaSkus::TABLAS)->map(fn (string $columna, string $tabla): ?string => $this->tabla($carpeta, $tabla))->filter()->all()],
+                $prueba,
                 $fotos,
-                copiarFotos: ! $prueba,
             );
-
-            DB::beginTransaction();
-
-            ImportadorSkus::cargarCatalogos($this->filas($carpeta, 'categoria_productos'), $this->filas($carpeta, 'subcategoria_productos'));
-
-            foreach (LectorTabla::leer($archivo) as $numero => $fila) {
-                $importador->importar($numero, $fila);
-            }
-
-            $prueba ? DB::rollBack() : DB::commit();
         } catch (RuntimeException $error) {
-            DB::rollBack($nivel);
-
             $this->error($error->getMessage());
 
             return self::FAILURE;
@@ -81,13 +63,5 @@ class CargarSkus extends Command
         return collect(LectorTabla::EXTENSIONES)
             ->map(fn (string $extension): string => "{$carpeta}/{$nombre}.{$extension}")
             ->first(fn (string $archivo): bool => is_file($archivo));
-    }
-
-    /** @return Collection<int, array<string, mixed>> vacía si la tabla no está en la carpeta */
-    private function filas(string $carpeta, string $nombre): Collection
-    {
-        $archivo = $this->tabla($carpeta, $nombre);
-
-        return $archivo === null ? new Collection : new Collection(iterator_to_array(LectorTabla::leer($archivo), false));
     }
 }

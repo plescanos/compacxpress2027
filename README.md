@@ -58,6 +58,8 @@ Un SKU es lo que se vende, sea un solo producto o varios juntos: no hay tipos, y
 
 ### Cargar SKU en bloque
 
+En `/admin/skus`, el botón **Cargar SKU** (permiso `productos.cargar`) recibe los archivos, muestra una revisión sin guardar y carga solo al confirmar. Ahí mismo se descarga la plantilla. Las fotos se cargan solo con el comando, que sigue las mismas reglas:
+
 ```bash
 php artisan skus:cargar ~/Downloads/productos --probar   # revisa y no guarda
 php artisan skus:cargar ~/Downloads/productos --fotos=/ruta/images/pc/productos

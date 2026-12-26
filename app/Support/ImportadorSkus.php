@@ -57,6 +57,12 @@ final class ImportadorSkus
     /** @var array<string, int> subcategorías antiguas que no son un tamaño y pasan a etiqueta => SKU que las tenían */
     public array $etiquetadas = [];
 
+    /** @var list<array{0: int|string, 1: string, 2: float, 3: float}> fila, código, precio anterior y precio nuevo */
+    public array $cambiosDePrecio = [];
+
+    /** @var array<string, int> tablas antiguas que no se cargaron => filas que tenían un id de ellas */
+    public array $tablasQueFaltan = [];
+
     /** @var array<string, int|string> código => fila donde ya salió */
     private array $vistos = [];
 
@@ -131,6 +137,12 @@ final class ImportadorSkus
         $registro->save();
     }
 
+    /** Filas leídas, se hayan guardado o no. */
+    public function filas(): int
+    {
+        return $this->totales['nuevos'] + $this->totales['actualizados'] + $this->totales['sin_cambios'] + $this->totales['con_error'];
+    }
+
     /** @param  array<string, mixed>  $fila */
     public function importar(int|string $numero, array $fila): void
     {
@@ -148,6 +160,7 @@ final class ImportadorSkus
         }
 
         $nuevo = ! $sku->exists;
+        $precioAnterior = $sku->precio();
         $sku->fill($datos);
 
         if ($sku->peso_kg === null) {
@@ -158,6 +171,10 @@ final class ImportadorSkus
 
         $cambia = $sku->isDirty();
         $sku->save();
+
+        if (! $nuevo && $precioAnterior !== null && $sku->precio() !== $precioAnterior) {
+            $this->cambiosDePrecio[] = [$numero, $sku->codigo, $precioAnterior, (float) $sku->precio()];
+        }
 
         if ($etiquetas !== null) {
             $cambia = $sku->etiquetar($etiquetas) || $cambia;
@@ -287,7 +304,7 @@ final class ImportadorSkus
             return $this->nombreDeCatalogo('categoria', $nombre);
         }
         if ($id !== null && $slug === null) {
-            $this->aviso($numero, $codigo, "No se conoce categoria_id {$id}: cargue también la tabla categoria_productos.");
+            $this->idDesconocido($numero, $codigo, 'categoria_productos', "categoria_id {$id}");
         }
 
         return $slug;
@@ -319,7 +336,7 @@ final class ImportadorSkus
             return $this->nombreDeCatalogo('presentacion', $antigua);
         }
         if ($antigua === null && $id !== null) {
-            $this->aviso($numero, $codigo, "No se conoce subcategoria_id {$id}: cargue también la tabla subcategoria_productos.");
+            $this->idDesconocido($numero, $codigo, 'subcategoria_productos', "subcategoria_id {$id}");
         }
 
         return null;
@@ -403,7 +420,7 @@ final class ImportadorSkus
         $texto = $this->limpio(($this->catalogos[$tabla] ?? null)?->get($id)[$columna] ?? null);
 
         if ($texto === null) {
-            $this->aviso($numero, $codigo, "No se conoce {$columnaId} {$id}: cargue también la tabla {$tabla}.");
+            $this->idDesconocido($numero, $codigo, $tabla, "{$columnaId} {$id}");
         }
 
         return $texto;
@@ -558,6 +575,18 @@ final class ImportadorSkus
         }
 
         return is_numeric($texto) ? (float) $texto : null;
+    }
+
+    /** Si la tabla no se cargó, se avisa una sola vez por tabla y no en cada fila. */
+    private function idDesconocido(int|string $numero, string $codigo, string $tabla, string $dato): void
+    {
+        if (($this->catalogos[$tabla] ?? null) === null) {
+            $this->tablasQueFaltan[$tabla] = ($this->tablasQueFaltan[$tabla] ?? 0) + 1;
+
+            return;
+        }
+
+        $this->aviso($numero, $codigo, "{$dato} no está en la tabla {$tabla}.");
     }
 
     private function aviso(int|string $numero, string $codigo, string $motivo): void

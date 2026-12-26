@@ -31,6 +31,7 @@ final class Access
         'clientes.gestionar' => 'Crear, editar y desactivar clientes',
         'productos.ver' => 'Ver SKU',
         'productos.gestionar' => 'Crear, editar y desactivar SKU',
+        'productos.cargar' => 'Cargar y actualizar SKU en bloque desde un archivo',
         // Se usarán en los próximos módulos:
         'oc.ver' => 'Ver órdenes de compra',
         'oc.aprobar' => 'Aprobar o denegar órdenes',
@@ -60,7 +61,7 @@ final class Access
         'productos' => [
             'titulo' => 'SKU',
             'disponible' => true,
-            'permisos' => ['productos.ver', 'productos.gestionar'],
+            'permisos' => ['productos.ver', 'productos.gestionar', 'productos.cargar'],
         ],
         'ordenes' => [
             'titulo' => 'Órdenes de compra',

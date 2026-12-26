@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Skus;
 
+use App\Filament\Resources\Skus\Pages\CargarSkus;
 use App\Filament\Resources\Skus\Pages\CreateSku;
 use App\Filament\Resources\Skus\Pages\EditSku;
 use App\Filament\Resources\Skus\Pages\ListSkus;
@@ -65,6 +66,7 @@ class SkuResource extends Resource
         return [
             'index' => ListSkus::route('/'),
             'create' => CreateSku::route('/create'),
+            'cargar' => CargarSkus::route('/cargar'),
             'view' => ViewSku::route('/{record}'),
             'edit' => EditSku::route('/{record}/edit'),
         ];
