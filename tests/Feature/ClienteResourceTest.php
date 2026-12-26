@@ -11,7 +11,9 @@ use App\Filament\Resources\Clientes\Pages\EditCliente;
 use App\Filament\Resources\Clientes\Pages\ListClientes;
 use App\Models\Cliente;
 use App\Models\User;
+use App\Support\CodigoCliente;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -97,6 +99,60 @@ class ClienteResourceTest extends TestCase
             ->fillForm(['codigo' => 'C-001', 'ruc' => '123', 'acceso.email' => $otro->user->email])
             ->call('save')
             ->assertHasFormErrors(['codigo', 'ruc', 'acceso.email']);
+    }
+
+    public function test_repeated_code_is_reported_while_typing_with_the_next_free_one(): void
+    {
+        Cliente::factory()->create(['codigo' => 'CLIM-001', 'nombre_comercial' => 'Irene Montenegro']);
+
+        Livewire::test(CreateCliente::class)
+            ->set('data.codigo', ' clim-001 ')
+            ->assertHasFormErrors(['codigo'])
+            ->assertSee('El código CLIM-001 ya existe (Irene Montenegro). Le sugiero CLIM-002.')
+            ->callAction(TestAction::make('usarCodigoSugerido')->schemaComponent('codigo'))
+            ->assertFormSet(['codigo' => 'CLIM-002'])
+            ->assertHasNoFormErrors(['codigo']);
+    }
+
+    public function test_code_needs_a_hyphen_between_letters_and_number(): void
+    {
+        Livewire::test(CreateCliente::class)
+            ->set('data.codigo', 'clim 001')
+            ->assertFormSet(['codigo' => 'CLIM-001'])
+            ->assertHasNoFormErrors(['codigo'])
+            ->set('data.codigo', 'CLIM')
+            ->assertSee('El código debe tener letras, guion y número, como CLIM-001. Le sugiero CLIM-001.')
+            ->set('data.codigo', '12-CLIM')
+            ->assertHasFormErrors(['codigo']);
+    }
+
+    public function test_imported_code_without_hyphen_is_kept_and_counts_as_used(): void
+    {
+        $importado = Cliente::factory()->create(['codigo' => 'CLIM001']);
+        $importado->user->update(['tipo_cliente' => ClientType::Comercial]);
+
+        Livewire::test(EditCliente::class, ['record' => $importado->getRouteKey()])
+            ->fillForm(['telefono' => '022345678'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertSame('CLIM001', $importado->fresh()->codigo);
+
+        Livewire::test(CreateCliente::class)
+            ->set('data.codigo', 'CLIM-001')
+            ->assertSee('Le sugiero CLIM-002.');
+    }
+
+    public function test_suggested_code_skips_used_numbers(): void
+    {
+        foreach (['CLIM-001', 'clim002', 'CLIM-009', 'CLIM-010'] as $codigo) {
+            Cliente::factory()->create(['codigo' => $codigo]);
+        }
+
+        $this->assertSame('CLIM-003', CodigoCliente::siguienteLibre('CLIM-001'));
+        $this->assertSame('CLIM-011', CodigoCliente::siguienteLibre('clim-009'));
+        $this->assertSame('CLAB-001', CodigoCliente::siguienteLibre('CLAB'));
+        $this->assertNull(CodigoCliente::siguienteLibre('123'));
+        $this->assertSame('CL-1000', CodigoCliente::siguienteLibre('CL-999'));
     }
 
     public function test_imported_client_with_bad_ruc_and_repeated_code_can_still_be_edited(): void

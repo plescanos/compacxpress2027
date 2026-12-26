@@ -8,12 +8,16 @@ use App\Enums\UserType;
 use App\Models\Cliente;
 use App\Models\User;
 use App\Support\Ciudad;
+use App\Support\CodigoCliente;
 use Closure;
+use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\FontWeight;
 use Filament\Support\Icons\Heroicon;
@@ -40,7 +44,29 @@ class ClienteForm
                         TextInput::make('codigo')
                             ->label('Código')
                             ->maxLength(45)
-                            ->rule(fn (?Cliente $record): Closure => self::codigoDisponible($record)),
+                            ->rule(fn (?Cliente $record): Closure => self::codigoValido($record))
+                            ->dehydrateStateUsing(fn (?string $state, ?Cliente $record): ?string => self::codigoSinCambios($state, $record)
+                                ? $record?->codigo
+                                : CodigoCliente::formatear($state))
+                            // Avisa al salir del campo, sin esperar a guardar.
+                            ->live(onBlur: true)
+                            ->afterStateUpdated(function (TextInput $component, ?string $state, ?Cliente $record, HasSchemas $livewire): void {
+                                $component->state(CodigoCliente::formatear($state));
+                                self::avisarCodigo($component, $state, $record, $livewire);
+                            })
+                            ->hintAction(
+                                Action::make('usarCodigoSugerido')
+                                    ->label(fn (Get $get): string => 'Usar '.CodigoCliente::siguienteLibre($get('codigo')))
+                                    ->visible(fn (Get $get, ?Cliente $record, string $operation): bool => $operation !== 'view'
+                                        && self::errorDelCodigo($get('codigo'), $record) !== null
+                                        && CodigoCliente::siguienteLibre($get('codigo')) !== null)
+                                    ->action(function (TextInput $component, ?Cliente $record, HasSchemas $livewire): void {
+                                        $sugerido = CodigoCliente::siguienteLibre($component->getState());
+                                        $component->state($sugerido);
+                                        self::avisarCodigo($component, $sugerido, $record, $livewire);
+                                    }),
+                            )
+                            ->helperText('Letras, guion y número, sin repetir. Ej.: CLIM-001.'),
                         TextInput::make('ruc')
                             ->label('RUC')
                             ->maxLength(45)
@@ -200,13 +226,65 @@ class ClienteForm
      * Los datos importados pueden traer códigos repetidos o RUC mal escritos. Solo se validan
      * cuando cambian, para que se pueda corregir otro campo sin tener que arreglar ese primero.
      */
-    private static function codigoDisponible(?Cliente $record): Closure
+    private static function codigoValido(?Cliente $record): Closure
     {
         return function (string $attribute, mixed $value, Closure $fail) use ($record): void {
-            if ($value !== $record?->codigo && Cliente::query()->where('codigo', $value)->exists()) {
-                $fail('Ya existe un cliente con ese código.');
+            $error = self::errorDelCodigo($value, $record);
+
+            if ($error !== null) {
+                $fail($error);
             }
         };
+    }
+
+    private static function errorDelCodigo(?string $codigo, ?Cliente $record): ?string
+    {
+        if (blank($codigo) || self::codigoSinCambios($codigo, $record)) {
+            return null;
+        }
+
+        $codigo = CodigoCliente::formatear($codigo);
+        $duenio = CodigoCliente::duenio($codigo, $record);
+
+        $error = match (true) {
+            $duenio !== null => "El código {$codigo} ya existe ({$duenio->nombre()}).",
+            ! CodigoCliente::esValido($codigo) => 'El código debe tener letras, guion y número, como CLIM-001.',
+            default => null,
+        };
+
+        if ($error === null) {
+            return null;
+        }
+
+        $sugerido = CodigoCliente::siguienteLibre($codigo);
+
+        return $sugerido === null ? $error : "{$error} Le sugiero {$sugerido}.";
+    }
+
+    /** El código que el registro ya traía se respeta, aunque esté repetido o no tenga guion. */
+    private static function codigoSinCambios(?string $codigo, ?Cliente $record): bool
+    {
+        return $record !== null && CodigoCliente::normalizar($codigo) === CodigoCliente::normalizar($record->codigo);
+    }
+
+    /** Muestra o quita el error sin lanzar una excepción, que haría perder lo escrito en los demás campos. */
+    private static function avisarCodigo(TextInput $component, ?string $codigo, ?Cliente $record, HasSchemas $livewire): void
+    {
+        $livewire->resetErrorBag($component->getStatePath());
+
+        $error = self::errorDelCodigo($codigo, $record);
+
+        if ($error !== null) {
+            $livewire->addError($component->getStatePath(), $error);
+        }
+    }
+
+    /** Cliente que ya tiene el código, salvo que sea el que este registro ya traía guardado. */
+    private static function codigoOcupado(?string $codigo, ?Cliente $record): ?Cliente
+    {
+        return CodigoCliente::normalizar($codigo) === CodigoCliente::normalizar($record?->codigo)
+            ? null
+            : CodigoCliente::duenio($codigo, $record);
     }
 
     private static function rucValido(?Cliente $record): Closure

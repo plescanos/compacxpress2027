@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Enums\UserType;
 use App\Models\User;
+use App\Support\CodigoCliente;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -37,7 +38,7 @@ class ImportLegacyClientes extends Command
             return self::FAILURE;
         }
 
-        $stats = ['importados' => 0, 'sin_asesor' => 0];
+        $stats = ['importados' => 0, 'sin_asesor' => 0, 'codigo_sin_formato' => 0];
         $codigos = [];
 
         foreach (DB::connection($this->option('connection'))->table('usuarios')->orderBy('id')->cursor() as $row) {
@@ -76,7 +77,8 @@ class ImportLegacyClientes extends Command
                 $this->problem($row, 'sin nombre comercial: se muestra el nombre del usuario');
             }
             if ($datos['codigo'] !== null) {
-                $clave = Str::lower($datos['codigo']);
+                $clave = CodigoCliente::formatear($datos['codigo']);
+                $stats['codigo_sin_formato'] += CodigoCliente::esValido(CodigoCliente::normalizar($datos['codigo'])) ? 0 : 1;
                 if (isset($codigos[$clave])) {
                     $this->problem($row, "código \"{$datos['codigo']}\" repetido (también en id {$codigos[$clave]})");
                 }

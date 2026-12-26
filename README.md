@@ -36,7 +36,8 @@ Los roles se administran en `/admin/roles` (permiso `roles.gestionar`). Un usuar
 Se administran en `/admin/clientes`: `clientes.ver` permite consultarlos y `clientes.gestionar`, crearlos y editarlos. No se borran, se desactivan.
 
 - Los datos comerciales están en la tabla `clientes`; los de acceso (nombre, correo, clave, estado, tipo y ciudad) siguen en `users`. Cada usuario de tipo cliente tiene su registro en `clientes`, que se crea solo al guardarlo, y el formulario edita las dos tablas a la vez.
-- El código repetido y el RUC (10 o 13 dígitos) se validan solo cuando cambian, para poder editar los clientes importados que traigan errores.
+- El código de cliente lleva letras, guion y número (el guion se pone solo si falta) y no se puede repetir: al escribir uno usado, el formulario avisa quién lo tiene y sugiere el siguiente libre (CLIM-001 → CLIM-002).
+- El código y el RUC (10 o 13 dígitos) se validan solo cuando cambian: los clientes importados conservan su código, aunque esté repetido o no tenga guion, y se pueden editar.
 - Límite de crédito y plazo de pago son opcionales. Para quitarlos: su migración (`add_credito_to_clientes_table`), su sección en `ClienteForm` y las dos columnas en el modelo `Cliente`.
 
 La portada de `/portal` muestra los accesos del cliente. Se definen en `App\Filament\Portal\Pages\Inicio::accesos()`: el que no tiene `url` aparece como "Próximamente".
