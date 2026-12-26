@@ -25,22 +25,16 @@ enum ClientType: string implements HasLabel
         return ucfirst($this->value);
     }
 
-    /** Letras propias de los tipos que no usan las dos primeras de su nombre. "CL" es también el prefijo sin tipo. */
-    private const PREFIJOS_PROPIOS = [
-        'comercial' => 'CL',
-        'interno' => 'CI',
-    ];
-
     /**
-     * Letras con que empieza el código de cliente (FR en FRIM-001): las dos primeras del tipo. Un tipo nuevo
+     * Letras del tipo en el código de cliente (FR en CLFRJP-001): las dos primeras. Un tipo nuevo
      * recibe las suyas solo; si ya las usa otro, toma la primera y la siguiente que quede libre.
      */
     public function prefijoCodigo(): string
     {
-        $prefijos = self::PREFIJOS_PROPIOS;
+        $prefijos = [];
 
         foreach (self::cases() as $tipo) {
-            $prefijos[$tipo->value] ??= self::prefijoLibre($tipo->value, $prefijos);
+            $prefijos[$tipo->value] = self::prefijoLibre($tipo->value, $prefijos);
         }
 
         return $prefijos[$this->value];

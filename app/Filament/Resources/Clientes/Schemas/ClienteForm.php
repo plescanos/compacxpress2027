@@ -71,7 +71,7 @@ class ClienteForm
                                     }),
                             )
                             ->helperText(fn (string $operation): string => $operation === 'create'
-                                ? 'Se propone solo, con el tipo de cliente y las iniciales del nombre. Puede cambiarlo: letras, guion y número, sin repetir.'
+                                ? 'Se propone solo: CL, letras del tipo, iniciales del nombre y un número. Ej.: CLFRJP-001. Puede cambiarlo, sin repetir.'
                                 : 'Letras, guion y número, sin repetir. No cambia solo aunque cambie el nombre o el tipo.'),
                         TextInput::make('ruc')
                             ->label('RUC')

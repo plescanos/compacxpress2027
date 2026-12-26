@@ -122,7 +122,7 @@ class ClienteResourceTest extends TestCase
             ->set('data.nombre_comercial', 'Inés Martínez')
             ->assertFormSet(['codigo' => 'CLIM-002'])
             ->set('data.acceso.tipo_cliente', ClientType::Franquiciado->value)
-            ->assertFormSet(['codigo' => 'FRIM-001'])
+            ->assertFormSet(['codigo' => 'CLFRIM-001'])
             ->set('data.codigo', 'ESPECIAL-7')
             ->set('data.nombre_comercial', 'Otro Nombre')
             ->assertFormSet(['codigo' => 'ESPECIAL-7']);
@@ -140,7 +140,7 @@ class ClienteResourceTest extends TestCase
 
     public function test_initials_ignore_accents_and_connecting_words(): void
     {
-        $this->assertSame('HOOS-001', CodigoCliente::proponer('Óptica de la Sierra', ClientType::Hotelero));
+        $this->assertSame('CLHOOS-001', CodigoCliente::proponer('Óptica de la Sierra', ClientType::Hotelero));
         $this->assertSame('CLAN-001', CodigoCliente::proponer('Andino 24', null));
         $this->assertNull(CodigoCliente::proponer(' ', ClientType::Hotelero));
     }
@@ -155,7 +155,7 @@ class ClienteResourceTest extends TestCase
         $this->assertSame($prefijos, array_unique($prefijos));
         $this->assertSame([
             'hotelero' => 'HO', 'mayorista' => 'MA', 'franquiciado' => 'FR', 'distribuidor' => 'DI',
-            'industrial' => 'IN', 'comercial' => 'CL', 'corporativo' => 'CO', 'interno' => 'CI',
+            'industrial' => 'IN', 'comercial' => 'CO', 'corporativo' => 'CR', 'interno' => 'IT',
         ], array_intersect_key($prefijos, array_flip(['hotelero', 'mayorista', 'franquiciado', 'distribuidor', 'industrial', 'comercial', 'corporativo', 'interno'])));
     }
 

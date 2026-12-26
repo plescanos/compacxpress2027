@@ -15,6 +15,9 @@ use Illuminate\Support\Str;
  */
 final class CodigoCliente
 {
+    /** Con lo que empieza todo código propuesto, antes de las letras del tipo. Vacío para no usarlo. */
+    private const PREFIJO = 'CL';
+
     /** Mayúsculas y sin espacios de más. */
     public static function normalizar(?string $codigo): ?string
     {
@@ -48,14 +51,14 @@ final class CodigoCliente
     }
 
     /**
-     * Código propuesto para un cliente nuevo: letras del tipo (CL si aún no se elige), iniciales del nombre
-     * y el número que sigue. Irene Montenegro → CLIM-001. Es null mientras no haya nombre.
+     * Código propuesto para un cliente nuevo: CL, letras del tipo, iniciales del nombre y el número que sigue.
+     * Juan Pérez, franquiciado → CLFRJP-001. Sin tipo todavía, CLJP-001. Es null mientras no haya nombre.
      */
     public static function proponer(?string $nombre, ?ClientType $tipo): ?string
     {
         $iniciales = self::iniciales($nombre);
 
-        return $iniciales === null ? null : self::siguiente(($tipo?->prefijoCodigo() ?? 'CL').$iniciales);
+        return $iniciales === null ? null : self::siguiente(self::PREFIJO.$tipo?->prefijoCodigo().$iniciales);
     }
 
     /**
