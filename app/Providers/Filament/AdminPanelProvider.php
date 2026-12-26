@@ -30,6 +30,7 @@ class AdminPanelProvider extends PanelProvider
             ->login()
             ->passwordReset()
             ->profile(isSimple: false)
+            ->resourceCreatePageRedirect('index')
             ->colors([
                 'primary' => Color::Blue,
             ])
