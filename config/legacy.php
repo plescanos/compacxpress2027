@@ -46,6 +46,8 @@ return [
 
     // Productos: esta categoría (dispensador) tenía el precio por kilo o litro, no por envase.
     'categoria_granel_id' => 8,
+    // Subcategorías que eran una clasificación provisional y no un tamaño: no pasan a presentación.
+    'subcategorias_sin_tamano' => [12 => 'Promoción', 13 => 'Microlimpia', 15 => 'Envases'],
     // Porcentajes de `productos.iva_prod` que equivalen a la tarifa general (12 % era la anterior).
     'iva_general' => [12.0, 15.0],
 

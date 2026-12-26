@@ -1,0 +1,139 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\EstadoSku;
+use App\Enums\PrecioPor;
+use App\Models\Categoria;
+use App\Models\Presentacion;
+use App\Models\Sku;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
+use OpenSpout\Common\Entity\Row;
+use OpenSpout\Writer\XLSX\Writer;
+use Tests\TestCase;
+
+class CargarSkusTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private string $carpeta;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->carpeta = sys_get_temp_dir().'/skus-'.uniqid();
+        File::ensureDirectoryExists($this->carpeta);
+    }
+
+    protected function tearDown(): void
+    {
+        File::deleteDirectory($this->carpeta);
+        parent::tearDown();
+    }
+
+    private function csv(string $texto, string $nombre = 'productos'): string
+    {
+        File::put("{$this->carpeta}/{$nombre}.csv", $texto);
+
+        return "{$this->carpeta}/{$nombre}.csv";
+    }
+
+    public function test_loads_a_folder_of_old_tables_turning_ids_into_words(): void
+    {
+        $this->csv("id,categoria,slug,orden,image_file,color_barra\n30,Jardín,jardin,1300,j.png,#AABBCC\n", 'categoria_productos');
+        $this->csv("id,subcategoria,orden_id,volumen_total\n12,Promoción,1,1\n20,Caneca 25 L,480,1\n", 'subcategoria_productos');
+        $this->csv("id,marca\n1,Compac\n", 'marca');
+        $this->csv("id,status\n2,Inactivo\n", 'status_producto');
+        $this->csv("id,peso_nominal,multiplo\n3,26 kg,26\n", 'peso_sku');
+        $this->csv(<<<'CSV'
+            id,sku,nombre_sku,descripcion_sku,categoria_id,subcategoria_id,marca_id,status_producto_id,peso_id,precio_unit_base,iva_prod
+            16,o-ds-01,Abono,"  Con espacios",30,20,1,2,3,12.5,12
+            17,C-DC-04,Combo,NULL,5,12,1,1,NULL,3,0
+            CSV);
+
+        $this->artisan('skus:cargar', ['archivo' => $this->carpeta])->expectsOutputToContain('Promoción')->assertSuccessful();
+
+        $abono = Sku::where('codigo', 'O-DS-01')->sole();
+        $this->assertSame(['jardin', 'caneca_25_l', 'Compac', 'Con espacios'], [$abono->categoria, $abono->presentacion, $abono->marca, $abono->descripcion]);
+        $this->assertSame(EstadoSku::Inactivo, $abono->estado);
+        $this->assertSame(26.0, $abono->peso());
+        $this->assertSame('aabbcc', $abono->datosCategoria->color);
+        $this->assertSame(25.0, (float) $abono->datosPresentacion->contenido);
+        $this->assertNull(Sku::where('codigo', 'C-DC-04')->sole()->presentacion);
+        $this->assertFalse(Presentacion::where('nombre', 'Promoción')->exists());
+    }
+
+    public function test_trial_mode_saves_nothing(): void
+    {
+        $archivo = $this->csv("codigo,nombre,precio_base,categoria\nA-1,Cloro,2,Piscinas\n");
+
+        $this->artisan('skus:cargar', ['archivo' => $archivo, '--probar' => true])->expectsOutputToContain('no se guardó nada')->assertSuccessful();
+
+        $this->assertSame(0, Sku::count());
+        $this->assertFalse(Categoria::where('nombre', 'Piscinas')->exists());
+    }
+
+    public function test_rows_with_errors_are_listed_and_the_others_saved(): void
+    {
+        $archivo = $this->csv("codigo;nombre;precio_base\nA-1;Cloro;$ 2,50\nA-1;Otro;3\n;Sin código;3\nA-4;Mal precio;doce\nA-5;Sin precio;\n");
+
+        $this->artisan('skus:cargar', ['archivo' => $archivo])
+            ->expectsOutputToContain('ya salió en la fila 2')
+            ->expectsOutputToContain('No tiene código')
+            ->expectsOutputToContain('"doce"')
+            ->expectsOutputToContain('No tiene precio base')
+            ->assertSuccessful();
+
+        $this->assertSame(2.5, Sku::sole()->precio());
+    }
+
+    public function test_repeating_updates_by_code_and_keeps_what_the_file_does_not_bring(): void
+    {
+        Sku::factory()->create(['codigo' => 'A-1', 'nombre' => 'Cloro', 'marca' => 'Compac', 'precio_base' => 2, 'peso_kg' => 4]);
+        $archivo = $this->csv("codigo,marca,precio_base\na-1,,5\n");
+
+        $this->artisan('skus:cargar', ['archivo' => $archivo])->assertSuccessful();
+        $this->artisan('skus:cargar', ['archivo' => $archivo])->assertSuccessful();
+
+        $sku = Sku::sole();
+        $this->assertSame(['Cloro', 'Compac', 5.0, 4.0], [$sku->nombre, $sku->marca, $sku->precio(), $sku->peso()]);
+    }
+
+    public function test_an_edited_bulk_content_survives_a_new_load(): void
+    {
+        $archivo = $this->csv("codigo,nombre,categoria_id,subcategoria_id,precio_base\nJ-1,Jabón,8,8,1.5\n");
+        $this->artisan('skus:cargar', ['archivo' => $archivo])->assertSuccessful();
+        $this->assertSame([PrecioPor::Kilo, 30.0, 20.0], [Sku::sole()->precio_por, Sku::sole()->precio(), Sku::sole()->peso()]);
+
+        Sku::sole()->update(['contenido' => 18]);
+        $this->artisan('skus:cargar', ['archivo' => $archivo])->assertSuccessful();
+
+        $this->assertSame(27.0, Sku::sole()->precio());
+    }
+
+    public function test_reads_excel_and_windows_csv(): void
+    {
+        $excel = new Writer;
+        $excel->openToFile("{$this->carpeta}/lista.xlsx");
+        $excel->addRow(Row::fromValues(['Código', 'Nombre', 'Precio base', 'Presentación']));
+        $excel->addRow(Row::fromValues(['A-1', 'Champú', 7.125, 'Galón']));
+        $excel->close();
+        $this->csv(mb_convert_encoding("codigo;nombre;precio_base\nA-2;Jabón;1\n", 'Windows-1252', 'UTF-8'), 'windows');
+
+        $this->artisan('skus:cargar', ['archivo' => "{$this->carpeta}/lista.xlsx"])->assertSuccessful();
+        $this->artisan('skus:cargar', ['archivo' => "{$this->carpeta}/windows.csv"])->assertSuccessful();
+
+        $champu = Sku::where('codigo', 'A-1')->sole();
+        $this->assertSame(['Champú', 7.125, 3.785], [$champu->nombre, $champu->precio(), $champu->peso()]);
+        $this->assertSame('Jabón', Sku::where('codigo', 'A-2')->sole()->nombre);
+    }
+
+    public function test_a_file_it_cannot_read_fails_with_a_reason(): void
+    {
+        File::put("{$this->carpeta}/roto.xlsx", 'no es un excel');
+
+        $this->artisan('skus:cargar', ['archivo' => "{$this->carpeta}/nada.csv"])->expectsOutputToContain('No existe')->assertFailed();
+        $this->artisan('skus:cargar', ['archivo' => "{$this->carpeta}/roto.xlsx"])->expectsOutputToContain('No se pudo abrir')->assertFailed();
+    }
+}

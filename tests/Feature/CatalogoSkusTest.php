@@ -1,0 +1,87 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Resources\Categorias\Pages\ManageCategorias;
+use App\Filament\Resources\Presentaciones\Pages\ManagePresentaciones;
+use App\Models\Categoria;
+use App\Models\Presentacion;
+use App\Models\Sku;
+use App\Models\User;
+use Database\Seeders\RolesAndPermissionsSeeder;
+use Filament\Actions\CreateAction;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\EditAction;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class CatalogoSkusTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(RolesAndPermissionsSeeder::class);
+        $this->actingAs(User::factory()->empresa()->create()->assignRole('gerente'));
+        Filament::setCurrentPanel('admin');
+    }
+
+    public function test_renaming_a_category_does_not_detach_its_skus(): void
+    {
+        $sku = Sku::factory()->create(['categoria' => 'Cocina']);
+        $cocina = Categoria::where('slug', 'cocina')->sole();
+
+        Livewire::test(ManageCategorias::class)
+            ->callAction(TestAction::make(EditAction::class)->table($cocina), ['nombre' => 'Cocina y horno'])
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('Cocina y horno', $sku->fresh()->datosCategoria->nombre);
+    }
+
+    public function test_only_unused_ones_can_be_deleted(): void
+    {
+        Sku::factory()->create(['categoria' => 'Cocina']);
+
+        Livewire::test(ManageCategorias::class)
+            ->assertActionHidden(TestAction::make(DeleteAction::class)->table(Categoria::where('slug', 'cocina')->sole()))
+            ->assertActionVisible(TestAction::make(DeleteAction::class)->table(Categoria::where('slug', 'cosmetica')->sole()));
+    }
+
+    public function test_a_new_presentation_reads_its_content_and_cannot_repeat(): void
+    {
+        Livewire::test(ManagePresentaciones::class)
+            ->callAction(CreateAction::class, ['nombre' => 'Caneca 25 L'])
+            ->assertHasNoFormErrors()
+            ->callAction(CreateAction::class, ['nombre' => 'CANECA 25 l'])
+            ->assertHasFormErrors(['nombre']);
+
+        $this->assertSame(25.0, (float) Presentacion::where('slug', 'caneca_25_l')->sole()->contenido);
+    }
+
+    public function test_who_cannot_manage_skus_cannot_open_them(): void
+    {
+        $this->actingAs(User::factory()->empresa()->create()->assignRole('asesor'));
+
+        $this->get('/admin/categorias')->assertForbidden();
+        $this->get('/admin/presentaciones')->assertForbidden();
+    }
+
+    public function test_migration_converts_what_skus_already_had(): void
+    {
+        $sku = Sku::factory()->create();
+        $migracion = require database_path('migrations/2026_12_26_225000_create_categorias_and_presentaciones_tables.php');
+        $migracion->down();
+        DB::table('skus')->where('id', $sku->id)->update(['categoria' => 'Económica', 'presentacion' => 'Caja x 12']);
+
+        $migracion->up();
+
+        $this->assertSame(['economica', 'caja_x_12'], [$sku->fresh()->categoria, $sku->fresh()->presentacion]);
+        $this->assertSame('Línea Económica', $sku->fresh()->datosCategoria->nombre);
+        $this->assertSame('Caja x 12', $sku->fresh()->datosPresentacion->nombre);
+    }
+}

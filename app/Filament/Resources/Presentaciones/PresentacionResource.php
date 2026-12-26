@@ -1,0 +1,92 @@
+<?php
+
+namespace App\Filament\Resources\Presentaciones;
+
+use App\Filament\Resources\Presentaciones\Pages\ManagePresentaciones;
+use App\Filament\Resources\Skus\Tables\SkusTable;
+use App\Models\Presentacion;
+use App\Support\Catalogo;
+use BackedEnum;
+use Closure;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\EditAction;
+use Filament\Forms\Components\TextInput;
+use Filament\Resources\Resource;
+use Filament\Schemas\Schema;
+use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+class PresentacionResource extends Resource
+{
+    protected static ?string $model = Presentacion::class;
+
+    protected static ?string $slug = 'presentaciones';
+
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBeaker;
+
+    protected static ?string $modelLabel = 'presentación';
+
+    protected static ?string $pluralModelLabel = 'presentaciones';
+
+    protected static string|\UnitEnum|null $navigationGroup = 'Comercial';
+
+    public static function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            TextInput::make('nombre')
+                ->label('Nombre')
+                ->required()
+                ->maxLength(100)
+                ->rule(fn (?Presentacion $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($record): void {
+                    $slug = Catalogo::normalizar(Presentacion::COLUMNA, $value);
+                    $registrada = Presentacion::query()->where('slug', $slug)->first();
+
+                    if ($registrada !== null && ! $registrada->is($record)) {
+                        $fail("Ya existe \"{$registrada->nombre}\".");
+                    }
+                })
+                ->helperText(fn (?Presentacion $record): ?string => $record === null ? null : 'Si lo cambia, se cambia también en los SKU que la usan.'),
+            TextInput::make('orden')
+                ->label('Orden')
+                ->integer()
+                ->minValue(0)
+                ->maxValue(1000000)
+                ->helperText('De menor a mayor en las listas. Vacío: va al final.'),
+            TextInput::make('contenido')
+                ->label('Contenido')
+                ->numeric()
+                ->suffix('kg o L')
+                ->step(0.001)
+                ->minValue(0.001)
+                ->maxValue(9999999.999)
+                ->helperText('Kilos o litros que trae. De aquí salen el peso propuesto y el precio a granel. Vacío: se lee del nombre; "1 Galón" son 3.785. Cambiarlo no modifica los SKU ya creados.'),
+        ]);
+    }
+
+    public static function table(Table $table): Table
+    {
+        return $table
+            ->columns([
+                TextColumn::make('orden')->label('Orden')->sortable(),
+                TextColumn::make('nombre')->label('Nombre')->searchable()->sortable(),
+                TextColumn::make('contenido')
+                    ->label('Contenido')
+                    ->state(fn (Presentacion $record): ?string => $record->contenido === null ? null : SkusTable::numero((float) $record->contenido).' kg o L')
+                    ->placeholder('No es un tamaño'),
+                TextColumn::make('usos')
+                    ->label('SKU que la usan')
+                    ->state(fn (Presentacion $record): int => $record->skus()->count()),
+            ])
+            ->defaultSort('orden')
+            ->recordActions([
+                EditAction::make(),
+                DeleteAction::make(),
+            ]);
+    }
+
+    public static function getPages(): array
+    {
+        return ['index' => ManagePresentaciones::route('/')];
+    }
+}

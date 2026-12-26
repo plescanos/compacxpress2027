@@ -285,6 +285,11 @@ class SkuForm
     /** Al crear, llena el peso con la propuesta, sin pisar uno escrito a mano. Al editar se ofrece con un botón. */
     private static function proponerPeso(Get $get, Set $set, HasSchemas $livewire): void
     {
+        // A granel, el contenido del envase sale de la presentación si todavía no se escribió.
+        if (self::esGranel($get) && blank($get('contenido')) && filled($get('presentacion'))) {
+            $set('contenido', PesoSku::contenido($get('presentacion')));
+        }
+
         if (! property_exists($livewire, 'pesoPropuesto')) {
             return;
         }
@@ -405,9 +410,10 @@ class SkuForm
                 ->activos()
                 ->when($linea?->componente_id, fn (Builder $query, int $id): Builder => $query->orWhere('id', $id)))
             ->when($linea?->kit_id, fn (Builder $query, int $id): Builder => $query->whereKeyNot($id))
+            ->with('datosPresentacion')
             ->orderBy('nombre')
             ->get()
-            ->mapWithKeys(fn (Sku $sku): array => [$sku->id => trim("{$sku->codigo} · {$sku->nombre} {$sku->presentacion}")])
+            ->mapWithKeys(fn (Sku $sku): array => [$sku->id => trim("{$sku->codigo} · {$sku->nombre} {$sku->datosPresentacion?->nombre}")])
             ->all();
     }
 

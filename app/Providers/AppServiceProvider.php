@@ -2,7 +2,10 @@
 
 namespace App\Providers;
 
+use App\Models\Categoria;
+use App\Models\Presentacion;
 use App\Models\User;
+use App\Policies\CatalogoPolicy;
 use App\Support\Access;
 use Filament\Support\Facades\FilamentView;
 use Filament\View\PanelsRenderHook;
@@ -30,6 +33,9 @@ class AppServiceProvider extends ServiceProvider
         Gate::before(fn (User $user, string $ability): ?bool => $user->isSuperusuario() && isset(Access::PERMISSIONS[$ability])
             ? true
             : null);
+
+        Gate::policy(Categoria::class, CatalogoPolicy::class);
+        Gate::policy(Presentacion::class, CatalogoPolicy::class);
 
         // Botones de los formularios (Guardar, Regresar...) siempre visibles en una barra inferior,
         // en todos los módulos y en los dos paneles.

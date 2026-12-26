@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Enums\PrecioPor;
+use App\Models\Presentacion;
 use Illuminate\Support\Str;
 
 /**
@@ -23,16 +24,34 @@ final class PesoSku
     ];
 
     /**
-     * El contenido a granel, si lo hay, o lo que diga la presentación ("Galón", "Caneca 20 L", "Caja 12 x 500 ml").
+     * El contenido a granel, si lo hay, o el de la presentación, sea ya registrada (su slug) o recién escrita.
      * Null si no se puede saber, por ejemplo con "Caja x 12".
      */
     public static function proponer(?string $presentacion, PrecioPor $precioPor = PrecioPor::Unidad, ?float $contenido = null): ?float
     {
-        if ($precioPor !== PrecioPor::Unidad) {
-            return $contenido > 0 ? round($contenido, 3) : null;
+        if ($precioPor !== PrecioPor::Unidad && $contenido > 0) {
+            return round($contenido, 3);
         }
 
-        $texto = str_replace(',', '.', self::limpiar((string) $presentacion));
+        return $presentacion === null ? null : self::contenido($presentacion);
+    }
+
+    /** Kilos o litros que trae una presentación, sea ya registrada (su slug) o recién escrita. */
+    public static function contenido(string $presentacion): ?float
+    {
+        $registrada = Presentacion::query()->where('slug', $presentacion)->first();
+
+        if ($registrada === null) {
+            return self::desdeTexto($presentacion);
+        }
+
+        return $registrada->contenido === null ? null : (float) $registrada->contenido;
+    }
+
+    /** Lee un tamaño en un texto: "Galón", "Caneca 20 L", "Caja 12 x 500 ml". */
+    public static function desdeTexto(?string $texto): ?float
+    {
+        $texto = str_replace(',', '.', self::limpiar((string) $texto));
         $numero = '(?:(?<entero>\d+)\s+)?(?<arriba>\d+)\/(?<abajo>[1-9]\d*)|(?<decimal>\d+(?:\.\d+)?)|(?<medio>medio|media)';
         $grupos = collect(self::UNIDADES)->map(fn (string $nombres, string $unidad): string => "(?<{$unidad}>{$nombres})")->join('|');
 

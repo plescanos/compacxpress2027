@@ -1,0 +1,506 @@
+<?php
+
+namespace App\Support;
+
+use App\Enums\EstadoSku;
+use App\Enums\PrecioPor;
+use App\Enums\TarifaIva;
+use App\Models\Categoria;
+use App\Models\Presentacion;
+use App\Models\Sku;
+use Illuminate\Http\File;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+
+/**
+ * Convierte filas de productos en SKU, vengan de un archivo o de la base del extranet antiguo.
+ *
+ * - Acepta las columnas de la tabla `productos` (sku, nombre_sku, categoria_id...) o nombres sencillos (codigo, nombre, categoria...).
+ * - Empareja por id antiguo y, si no hay, por código: repetir la carga actualiza y no duplica.
+ * - Una columna que no viene, o una celda vacía, no cambia lo que el SKU ya tiene.
+ * - Una fila con error no se guarda; las demás sí.
+ */
+final class ImportadorSkus
+{
+    /** Nombres aceptados para cada dato, en orden de preferencia. */
+    private const COLUMNAS = [
+        'id' => ['id', 'legacy_id'],
+        'codigo' => ['codigo', 'sku'],
+        'nombre' => ['nombre', 'nombre_sku'],
+        'descripcion' => ['descripcion', 'descripcion_sku'],
+        'categoria' => ['categoria'],
+        'presentacion' => ['presentacion'],
+        'marca' => ['marca'],
+        'grupo' => ['grupo', 'nombre_grupo'],
+        'estado' => ['estado', 'status'],
+        'precio_base' => ['precio_base', 'precio_unit_base'],
+        'precio_por' => ['precio_por'],
+        'contenido' => ['contenido'],
+        'iva' => ['iva', 'iva_prod'],
+        'pvp_base' => ['pvp_base', 'pvp_sku_base'],
+        'peso_kg' => ['peso_kg', 'peso'],
+        'foto' => ['foto', 'img_file'],
+    ];
+
+    /** @var array{nuevos: int, actualizados: int, sin_cambios: int, con_error: int, peso_calculado: int, sin_peso: int, fotos_copiadas: int} */
+    public array $totales = ['nuevos' => 0, 'actualizados' => 0, 'sin_cambios' => 0, 'con_error' => 0, 'peso_calculado' => 0, 'sin_peso' => 0, 'fotos_copiadas' => 0];
+
+    /** @var list<array{0: int|string, 1: string, 2: string}> fila, código y motivo de las que no se guardaron */
+    public array $errores = [];
+
+    /** @var list<array{0: int|string, 1: string, 2: string}> guardadas, pero con algo que revisar */
+    public array $avisos = [];
+
+    /** @var array<string, int> subcategorías antiguas que no son un tamaño => SKU que las tenían */
+    public array $sinTamano = [];
+
+    /** @var array<string, int|string> código => fila donde ya salió */
+    private array $vistos = [];
+
+    /**
+     * @param  array<string, Collection<int|string, array<string, mixed>>>  $catalogos  tablas antiguas por id: categoria_productos, subcategoria_productos, marca, status_producto, grupo_sku y peso_sku
+     */
+    public function __construct(private array $catalogos = [], private ?string $carpetaFotos = null, private bool $copiarFotos = true) {}
+
+    /**
+     * Categorías y presentaciones de las tablas antiguas: crea las que falten y actualiza orden, color y contenido.
+     *
+     * @param  iterable<array<string, mixed>>  $categorias  filas de categoria_productos
+     * @param  iterable<array<string, mixed>>  $presentaciones  filas de subcategoria_productos
+     */
+    public static function cargarCatalogos(iterable $categorias, iterable $presentaciones): void
+    {
+        foreach ($categorias as $fila) {
+            self::guardarCatalogo(Categoria::class, $fila, $fila['categoria'] ?? null, [
+                'slug' => $fila['slug'] ?? null,
+                'orden' => $fila['orden'] ?? null,
+                'imagen' => $fila['image_file'] ?? null,
+                'color' => isset($fila['color_barra']) ? Str::lower(ltrim((string) $fila['color_barra'], '#')) : null,
+            ]);
+        }
+
+        foreach ($presentaciones as $fila) {
+            $contenido = self::contenidoAntiguo($fila);
+
+            // Las que no son un tamaño eran una clasificación provisional.
+            if ($contenido !== null) {
+                self::guardarCatalogo(Presentacion::class, $fila, $fila['subcategoria'] ?? null, ['orden' => $fila['orden_id'] ?? null, 'contenido' => $contenido]);
+            }
+        }
+    }
+
+    /**
+     * Kilos o litros de una subcategoría antigua. `volumen_total` solo los trae en las de dispensador; en las demás es 1.
+     *
+     * @param  array<string, mixed>  $fila
+     */
+    private static function contenidoAntiguo(array $fila): ?float
+    {
+        $volumen = (float) ($fila['volumen_total'] ?? 0);
+
+        return $volumen > 1 ? $volumen : PesoSku::desdeTexto((string) ($fila['subcategoria'] ?? ''));
+    }
+
+    /**
+     * @param  class-string<Categoria|Presentacion>  $modelo
+     * @param  array<string, mixed>  $fila
+     * @param  array<string, mixed>  $datos
+     */
+    private static function guardarCatalogo(string $modelo, array $fila, mixed $nombre, array $datos): void
+    {
+        $slug = Catalogo::normalizar($modelo::COLUMNA, (string) $nombre);
+
+        if ($slug === null) {
+            return;
+        }
+
+        $registro = (filled($fila['id'] ?? null) ? $modelo::query()->where('legacy_id', $fila['id'])->first() : null)
+            ?? $modelo::query()->where('slug', $slug)->first()
+            ?? new $modelo(['nombre' => $nombre]);
+
+        // El slug ya lo usan los SKU: solo se toma del archivo al crearla.
+        if ($registro->exists) {
+            unset($datos['slug']);
+        }
+
+        $registro->fill(array_filter($datos, fn (mixed $valor): bool => filled($valor)));
+        $registro->legacy_id ??= $fila['id'] ?? null;
+        $registro->save();
+    }
+
+    /** @param  array<string, mixed>  $fila */
+    public function importar(int|string $numero, array $fila): void
+    {
+        $dato = fn (string $campo): ?string => $this->dato($fila, $campo);
+        $codigo = Sku::normalizarCodigo($dato('codigo'));
+
+        try {
+            [$sku, $datos] = $this->preparar($numero, $fila, $codigo);
+        } catch (FilaInvalida $error) {
+            $this->totales['con_error']++;
+            $this->errores[] = [$numero, $codigo ?? '—', $error->getMessage()];
+
+            return;
+        }
+
+        $nuevo = ! $sku->exists;
+        $sku->fill($datos);
+
+        if (! $sku->esKit() && $sku->peso_kg === null) {
+            $sku->peso_kg = PesoSku::proponer($sku->presentacion, $sku->precio_por, $sku->contenido === null ? null : (float) $sku->contenido)
+                ?? PesoSku::desdeTexto($sku->nombre);
+            $this->totales[$sku->peso_kg === null ? 'sin_peso' : 'peso_calculado']++;
+        }
+
+        $cambia = $sku->isDirty();
+        $sku->save();
+        $fotoNueva = $this->copiarFoto($numero, $sku, $dato('foto'));
+
+        $this->totales[match (true) {
+            $nuevo => 'nuevos',
+            $cambia || $fotoNueva => 'actualizados',
+            default => 'sin_cambios',
+        }]++;
+    }
+
+    /**
+     * @param  array<string, mixed>  $fila
+     * @return array{0: Sku, 1: array<string, mixed>}
+     */
+    private function preparar(int|string $numero, array $fila, ?string $codigo): array
+    {
+        $dato = fn (string $campo): ?string => $this->dato($fila, $campo);
+
+        if ($codigo === null) {
+            throw new FilaInvalida('No tiene código.');
+        }
+        if (mb_strlen($codigo) > 45) {
+            throw new FilaInvalida('El código tiene más de 45 caracteres.');
+        }
+        if (isset($this->vistos[$codigo])) {
+            throw new FilaInvalida("El código está repetido: ya salió en la fila {$this->vistos[$codigo]}.");
+        }
+
+        $this->vistos[$codigo] = $numero;
+        $idAntiguo = ctype_digit((string) $dato('id')) ? (int) $dato('id') : null;
+        $sku = $this->buscar($codigo, $idAntiguo);
+        $nombre = $dato('nombre') === null ? null : Str::squish($dato('nombre'));
+        $precio = $this->numero($fila, 'precio_base', 'precio');
+
+        if (! $sku->exists && $nombre === null) {
+            throw new FilaInvalida('No tiene nombre.');
+        }
+        if (! $sku->exists && $precio === null) {
+            throw new FilaInvalida('No tiene precio base.');
+        }
+        if (mb_strlen((string) $nombre) > 255) {
+            throw new FilaInvalida('El nombre tiene más de 255 caracteres.');
+        }
+
+        $categoria = $this->categoria($numero, $codigo, $fila);
+        $presentacion = $this->presentacion($numero, $codigo, $fila);
+        $precioPor = $this->precioPor($fila, $categoria, $nombre ?? $sku->nombre);
+        $contenido = $this->numero($fila, 'contenido', 'contenido');
+
+        $actual = $presentacion ?? $sku->presentacion;
+        $conservaContenido = $sku->contenido !== null && $actual === $sku->presentacion;
+
+        if ($contenido === null && ! $conservaContenido && $precioPor !== null && $precioPor !== PrecioPor::Unidad) {
+            $contenido = $actual === null ? null : PesoSku::contenido($actual);
+
+            if ($contenido === null) {
+                throw new FilaInvalida("El precio es por {$precioPor->value}, pero no se sabe cuánto trae el envase: falta el contenido o la presentación.");
+            }
+            if ($dato('precio_por') === null && ! str_contains($actual, 'dispensador')) {
+                $this->aviso($numero, $codigo, "Es de dispensador, pero su presentación no: su precio quedó por {$precioPor->value} × {$contenido}. Revíselo.");
+            }
+        }
+        if (! $sku->exists && $categoria === null) {
+            $this->aviso($numero, $codigo, 'Quedó sin categoría.');
+        }
+        if (($factor = $this->limpio($fila['mod_pvp'] ?? null)) !== null && (float) $factor !== 1.0) {
+            $this->aviso($numero, $codigo, "Tenía factor de flete {$factor}: el sistema nuevo usa solo el peso.");
+        }
+
+        return [$sku, array_filter([
+            'legacy_id' => $idAntiguo,
+            'codigo' => $codigo,
+            'nombre' => $nombre,
+            'descripcion' => $dato('descripcion'),
+            'categoria' => $categoria,
+            'presentacion' => $presentacion,
+            'marca' => Catalogo::normalizar('marca', $dato('marca') ?? $this->texto($numero, $codigo, $fila, 'marca_id', 'marca', 'marca')),
+            'grupo' => Catalogo::normalizar('grupo', $dato('grupo') ?? $this->texto($numero, $codigo, $fila, 'grupo_sku_id', 'grupo_sku', 'nombre_grupo')),
+            'estado' => $this->estado($numero, $codigo, $fila),
+            'precio_base' => $precio,
+            'precio_por' => $precioPor,
+            'contenido' => $contenido,
+            'iva' => $this->iva($numero, $codigo, $fila),
+            'pvp_base' => $this->numero($fila, 'pvp_base', 'PVP'),
+            'peso_kg' => $this->peso($numero, $codigo, $fila),
+        ], fn (mixed $valor): bool => $valor !== null)];
+    }
+
+    private function buscar(string $codigo, ?int $idAntiguo): Sku
+    {
+        $porId = $idAntiguo === null ? null : Sku::query()->where('legacy_id', $idAntiguo)->first();
+        $porCodigo = Sku::query()->where('codigo', $codigo)->first();
+
+        if ($porCodigo !== null && ($porId === null ? $idAntiguo !== null && $porCodigo->legacy_id !== null : ! $porId->is($porCodigo))) {
+            throw new FilaInvalida("El código ya es de otro SKU: \"{$porCodigo->nombre}\".");
+        }
+
+        return $porId ?? $porCodigo ?? new Sku;
+    }
+
+    /**
+     * Categoría por su nombre o por su id antiguo.
+     *
+     * @param  array<string, mixed>  $fila
+     */
+    private function categoria(int|string $numero, string $codigo, array $fila): ?string
+    {
+        $nombre = $this->dato($fila, 'categoria');
+
+        if ($nombre !== null) {
+            return $this->nombreDeCatalogo('categoria', $nombre);
+        }
+
+        $id = $this->limpio($fila['categoria_id'] ?? null);
+        $slug = $id === null ? null : Categoria::query()->where('legacy_id', $id)->value('slug');
+
+        // La misma categoría puede estar registrada aquí con otro id: entonces manda el nombre.
+        if ($slug === null && ($nombre = $this->limpio(($this->catalogos['categoria_productos'] ?? null)?->get((string) $id)['categoria'] ?? null)) !== null) {
+            return $this->nombreDeCatalogo('categoria', $nombre);
+        }
+        if ($id !== null && $slug === null) {
+            $this->aviso($numero, $codigo, "No se conoce categoria_id {$id}: cargue también la tabla categoria_productos.");
+        }
+
+        return $slug;
+    }
+
+    /**
+     * Presentación por su nombre o, si no viene, por la subcategoría antigua cuando es un tamaño.
+     *
+     * @param  array<string, mixed>  $fila
+     */
+    private function presentacion(int|string $numero, string $codigo, array $fila): ?string
+    {
+        $nombre = $this->dato($fila, 'presentacion');
+
+        if ($nombre !== null) {
+            return $this->nombreDeCatalogo('presentacion', $nombre);
+        }
+
+        $id = $this->limpio($fila['subcategoria_id'] ?? null);
+        $slug = $id === null ? null : Presentacion::query()->where('legacy_id', $id)->value('slug');
+
+        if ($slug !== null) {
+            return $slug;
+        }
+
+        $antigua = $this->limpio($fila['subcategoria'] ?? null)
+            ?? $this->limpio(($this->catalogos['subcategoria_productos'] ?? null)?->get((string) $id)['subcategoria'] ?? null)
+            ?? config('legacy.subcategorias_sin_tamano')[$id] ?? null;
+
+        if ($antigua !== null && PesoSku::desdeTexto($antigua) !== null) {
+            return $this->nombreDeCatalogo('presentacion', $antigua);
+        }
+        if ($antigua !== null) {
+            $this->sinTamano[$antigua] = ($this->sinTamano[$antigua] ?? 0) + 1;
+        } elseif ($id !== null) {
+            $this->aviso($numero, $codigo, "No se conoce subcategoria_id {$id}: cargue también la tabla subcategoria_productos.");
+        }
+
+        return null;
+    }
+
+    private function nombreDeCatalogo(string $columna, string $nombre): string
+    {
+        if (mb_strlen($nombre) > 100 || Catalogo::slug($nombre) === '') {
+            throw new FilaInvalida("El texto de {$columna} no es válido: debe tener letras o números y hasta 100 caracteres.");
+        }
+
+        return Catalogo::normalizar($columna, $nombre);
+    }
+
+    /**
+     * Texto de una tabla antigua a partir de su id.
+     *
+     * @param  array<string, mixed>  $fila
+     */
+    private function texto(int|string $numero, string $codigo, array $fila, string $columnaId, string $tabla, string $columna): ?string
+    {
+        $id = $this->limpio($fila[$columnaId] ?? null);
+
+        if ($id === null) {
+            return null;
+        }
+
+        $texto = $this->limpio(($this->catalogos[$tabla] ?? null)?->get($id)[$columna] ?? null);
+
+        if ($texto === null) {
+            $this->aviso($numero, $codigo, "No se conoce {$columnaId} {$id}: cargue también la tabla {$tabla}.");
+        }
+
+        return $texto;
+    }
+
+    /** @param  array<string, mixed>  $fila */
+    private function peso(int|string $numero, string $codigo, array $fila): ?float
+    {
+        $peso = $this->numero($fila, 'peso_kg', 'peso');
+
+        if ($peso === null && ($multiplo = $this->texto($numero, $codigo, $fila, 'peso_id', 'peso_sku', 'multiplo')) !== null) {
+            $peso = $this->aNumero($multiplo);
+        }
+
+        return $peso > 0 ? $peso : null;
+    }
+
+    /** @param  array<string, mixed>  $fila */
+    private function estado(int|string $numero, string $codigo, array $fila): ?EstadoSku
+    {
+        $id = $this->limpio($fila['status_producto_id'] ?? null);
+        $texto = $this->dato($fila, 'estado') ?? $this->limpio(($this->catalogos['status_producto'] ?? null)?->get((string) $id)['status'] ?? null);
+
+        // Sin la tabla de estados solo se sabe que 1 es activo: así lo filtraba el extranet antiguo.
+        if ($texto === null) {
+            return $id === null ? null : ($id === '1' ? EstadoSku::Activo : EstadoSku::Inactivo);
+        }
+
+        $estado = EstadoSku::tryFrom(Str::slug($texto));
+
+        if ($estado === null) {
+            $this->aviso($numero, $codigo, "Estado \"{$texto}\" no reconocido: queda inactivo.");
+        }
+
+        return $estado ?? EstadoSku::Inactivo;
+    }
+
+    /** @param  array<string, mixed>  $fila */
+    private function iva(int|string $numero, string $codigo, array $fila): ?TarifaIva
+    {
+        $texto = $this->dato($fila, 'iva');
+
+        if ($texto === null) {
+            return null;
+        }
+        if (($tarifa = TarifaIva::tryFrom(Str::lower($texto))) !== null) {
+            return $tarifa;
+        }
+
+        $iva = $this->aNumero($texto);
+
+        if ($iva === 0.0) {
+            return TarifaIva::Cero;
+        }
+        if (! in_array($iva, [(float) config('skus.iva_general'), ...config('legacy.iva_general')], true)) {
+            $this->aviso($numero, $codigo, "IVA \"{$texto}\" no reconocido: queda con la tarifa general.");
+        }
+
+        return TarifaIva::General;
+    }
+
+    /**
+     * Los de dispensador (granel) tenían el precio por kilo, o por litro si son alcohol.
+     *
+     * @param  array<string, mixed>  $fila
+     */
+    private function precioPor(array $fila, ?string $categoria, ?string $nombre): ?PrecioPor
+    {
+        $texto = $this->dato($fila, 'precio_por');
+
+        if ($texto !== null) {
+            return PrecioPor::tryFrom(Str::lower($texto)) ?? throw new FilaInvalida("precio_por dice \"{$texto}\": debe ser unidad, kilo o litro.");
+        }
+        if ($categoria === null || $categoria !== Categoria::query()->where('legacy_id', config('legacy.categoria_granel_id'))->value('slug')) {
+            return null;
+        }
+
+        return Str::contains(Str::lower((string) $nombre), 'alcohol') ? PrecioPor::Litro : PrecioPor::Kilo;
+    }
+
+    private function copiarFoto(int|string $numero, Sku $sku, ?string $nombre): bool
+    {
+        if ($this->carpetaFotos === null || $nombre === null) {
+            return false;
+        }
+
+        $ruta = rtrim($this->carpetaFotos, '/').'/'.basename($nombre);
+
+        if (! is_file($ruta) || ! in_array(mime_content_type($ruta), ['image/jpeg', 'image/png', 'image/webp'], true)) {
+            $this->aviso($numero, $sku->codigo, "No se encontró la foto \"{$nombre}\" o no es JPG, PNG o WEBP.");
+
+            return false;
+        }
+
+        $this->totales['fotos_copiadas']++;
+
+        if (! $this->copiarFotos) {
+            return false;
+        }
+
+        $destino = "skus/importado-{$sku->id}.".Str::lower(pathinfo($ruta, PATHINFO_EXTENSION));
+        Storage::disk(Sku::DISCO_FOTOS)->putFileAs('skus', new File($ruta), basename($destino));
+
+        return $sku->foto !== $destino && $sku->update(['foto' => $destino]);
+    }
+
+    /** @param  array<string, mixed>  $fila */
+    private function dato(array $fila, string $campo): ?string
+    {
+        foreach (self::COLUMNAS[$campo] as $columna) {
+            if (($valor = $this->limpio($fila[$columna] ?? null)) !== null) {
+                return $valor;
+            }
+        }
+
+        return null;
+    }
+
+    /** Los programas de base de datos exportan los nulos como "NULL". */
+    private function limpio(mixed $valor): ?string
+    {
+        $texto = trim((string) $valor);
+
+        return $texto === '' || strtoupper($texto) === 'NULL' ? null : $texto;
+    }
+
+    /** @param  array<string, mixed>  $fila */
+    private function numero(array $fila, string $campo, string $etiqueta): ?float
+    {
+        $texto = $this->dato($fila, $campo);
+
+        if ($texto === null) {
+            return null;
+        }
+
+        $numero = $this->aNumero($texto);
+
+        if ($numero === null || $numero < 0 || $numero > 9999999) {
+            throw new FilaInvalida("El valor de {$etiqueta} no es un número válido: \"{$texto}\".");
+        }
+
+        return $numero;
+    }
+
+    /** Acepta "$ 12,50", "12.50" y "15 %". Null si no se entiende, por ejemplo "1.234,50". */
+    private function aNumero(string $texto): ?float
+    {
+        $texto = str_replace(['$', '%', ' '], '', $texto);
+
+        if (! str_contains($texto, '.')) {
+            $texto = preg_replace('/^(-?\d*),(\d+)$/', '$1.$2', $texto);
+        }
+
+        return is_numeric($texto) ? (float) $texto : null;
+    }
+
+    private function aviso(int|string $numero, string $codigo, string $motivo): void
+    {
+        $this->avisos[] = [$numero, $codigo, $motivo];
+    }
+}

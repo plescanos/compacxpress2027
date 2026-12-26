@@ -53,9 +53,22 @@ Un SKU es lo que se vende: un producto o un kit de varios. Se administran en `/a
 - Cada kit usa la suma de sus componentes o un precio propio (`skus.precio_kit`). Un kit no puede contener otro kit.
 - El peso va en kilos. `App\Support\PesoSku` lo propone desde el contenido o la presentación con la regla de la fábrica (1 litro = 1 kilo, 1 galón = 3.785 kg), igual para todos los líquidos. Un peso ya escrito o importado no se cambia.
 - El IVA se guarda como `general` o `cero`. El porcentaje general está en `config/skus.php` (`IVA_GENERAL` en `.env`).
-- Categoría, presentación, marca y grupo son texto, sin tablas aparte: el formulario sugiere los ya usados y permite agregar otros.
+- Categorías y presentaciones tienen tabla, porque llevan orden, color o contenido, y se editan en `/admin/categorias` y `/admin/presentaciones`. El SKU guarda su slug (`cuidado_corporal`), que no cambia aunque se les cambie el nombre, y solo se borran si ningún SKU las usa. Marca y grupo son texto. El formulario sugiere las que hay y permite agregar otras.
 - Las fotos se guardan en `storage/app/public/skus`. Una sola vez por instalación: `php artisan storage:link`.
-- `php artisan legacy:importar-skus [--dry-run] [--fotos=/ruta/images/pc/productos]` importa los productos del extranet antiguo. Es repetible y solo lee la base antigua, pero reemplaza lo editado aquí.
+
+### Cargar SKU en bloque
+
+```bash
+php artisan skus:cargar ~/Downloads/productos --probar   # revisa y no guarda
+php artisan skus:cargar ~/Downloads/productos --fotos=/ruta/images/pc/productos
+```
+
+- Recibe un `.csv`, un `.xlsx` o una carpeta con `productos.csv` y las tablas antiguas `categoria_productos`, `subcategoria_productos`, `marca`, `status_producto`, `grupo_sku` y `peso_sku`, con las que convierte los ids en palabras.
+- Acepta las columnas de la tabla `productos` o nombres sencillos: `codigo`, `nombre`, `descripcion`, `categoria`, `presentacion`, `marca`, `grupo`, `estado`, `precio_base`, `precio_por`, `contenido`, `iva`, `peso_kg`, `foto`.
+- Repetirla actualiza por id antiguo o por código, sin duplicar. Una columna ausente o una celda vacía no cambia el SKU.
+- Las filas con error (sin código, código repetido, precio no válido) se listan y no se guardan; las demás sí.
+- Las subcategorías que no son un tamaño (Promoción, Microlimpia, Envases) no pasan a presentación: se listan aparte.
+- Para leer directo de la base antigua (un volcado SQL cargado en la conexión `legacy`): `php artisan legacy:importar-skus [--dry-run] [--fotos=...]`, con las mismas reglas.
 
 ## Instalación local
 

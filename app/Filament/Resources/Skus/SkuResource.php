@@ -45,7 +45,7 @@ class SkuResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with('componentes.componente');
+        return parent::getEloquentQuery()->with(['componentes.componente', 'datosCategoria', 'datosPresentacion']);
     }
 
     /** @return list<string> */
@@ -57,7 +57,7 @@ class SkuResource extends Resource
     /** @param  Sku  $record */
     public static function getGlobalSearchResultDetails(Model $record): array
     {
-        return array_filter(['Código' => $record->codigo, 'Presentación' => $record->presentacion]);
+        return array_filter(['Código' => $record->codigo, 'Presentación' => $record->datosPresentacion?->nombre]);
     }
 
     public static function getPages(): array

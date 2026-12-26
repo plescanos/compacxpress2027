@@ -8,6 +8,7 @@ use App\Models\Sku;
 use App\Support\Catalogo;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
+use Filament\Support\Colors\Color;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -34,15 +35,17 @@ class SkusTable
                     ->sortable(),
                 TextColumn::make('nombre')
                     ->label('Nombre')
-                    ->description(fn (Sku $record): ?string => $record->presentacion)
-                    ->searchable(['nombre', 'presentacion'])
+                    ->description(fn (Sku $record): ?string => $record->datosPresentacion?->nombre)
+                    ->searchable(['nombre'])
                     ->sortable()
                     ->wrap(),
                 TextColumn::make('tipo')
                     ->label('Tipo')
                     ->badge(),
-                TextColumn::make('categoria')
+                TextColumn::make('datosCategoria.nombre')
                     ->label('Categoría')
+                    ->badge()
+                    ->color(fn (Sku $record): string|array => $record->datosCategoria?->color === null ? 'gray' : Color::hex("#{$record->datosCategoria->color}"))
                     ->placeholder('—')
                     ->searchable()
                     ->sortable(),
@@ -79,6 +82,9 @@ class SkusTable
                 SelectFilter::make('categoria')
                     ->label('Categoría')
                     ->options(fn (): array => Catalogo::opciones('categoria')),
+                SelectFilter::make('presentacion')
+                    ->label('Presentación')
+                    ->options(fn (): array => Catalogo::opciones('presentacion')),
                 SelectFilter::make('marca')
                     ->label('Marca')
                     ->options(fn (): array => Catalogo::opciones('marca')),

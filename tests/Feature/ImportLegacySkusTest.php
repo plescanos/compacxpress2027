@@ -56,19 +56,20 @@ class ImportLegacySkusTest extends TestCase
         });
 
         $legacy = DB::connection('legacy');
-        $legacy->table('categoria_productos')->insert([['id' => 1, 'categoria' => 'Cocina'], ['id' => 8, 'categoria' => 'Dispensador']]);
-        $legacy->table('subcategoria_productos')->insert([['id' => 1, 'subcategoria' => 'Galón', 'volumen_total' => '1'], ['id' => 8, 'subcategoria' => 'Caneca 20', 'volumen_total' => '20']]);
+        $legacy->table('categoria_productos')->insert([['id' => 5, 'categoria' => 'Cocina'], ['id' => 8, 'categoria' => 'Producto Para Dispensador']]);
+        $legacy->table('subcategoria_productos')->insert([['id' => 6, 'subcategoria' => '1 Galón', 'volumen_total' => '1'], ['id' => 8, 'subcategoria' => '20Kg. Dispensador', 'volumen_total' => '20']]);
         $legacy->table('marca')->insert(['id' => 1, 'marca' => 'Compac']);
         $legacy->table('status_producto')->insert([['id' => 1, 'status' => 'Activo'], ['id' => 2, 'status' => 'Inactivo']]);
         $legacy->table('grupo_sku')->insert(['id' => 6, 'nombre_grupo' => 'General']);
         $legacy->table('peso_sku')->insert(['id' => 12, 'peso_nominal' => '4 kg', 'multiplo' => '4']);
 
-        $base = ['categoria_id' => 1, 'subcategoria_id' => 1, 'marca_id' => 1, 'status_producto_id' => 1, 'grupo_sku_id' => 6, 'peso_id' => 12];
+        $base = ['categoria_id' => 5, 'subcategoria_id' => 6, 'marca_id' => 1, 'status_producto_id' => 1, 'grupo_sku_id' => 6, 'peso_id' => 12];
         foreach ([
             [...$base, 'id' => 1, 'sku' => 'a-1', 'nombre_sku' => 'Desengrasante', 'precio_unit_base' => 7.125, 'img_file' => 'foto uno.jpg'],
             [...$base, 'id' => 2, 'sku' => 'A-1', 'nombre_sku' => 'Repetido', 'status_producto_id' => 2, 'iva_prod' => 0],
-            [...$base, 'id' => 3, 'nombre_sku' => 'Jabón', 'categoria_id' => 8, 'subcategoria_id' => 8, 'precio_unit_base' => 1.5, 'peso_id' => null],
+            [...$base, 'id' => 3, 'sku' => 'JB-1', 'nombre_sku' => 'Jabón', 'categoria_id' => 8, 'subcategoria_id' => 8, 'precio_unit_base' => 1.5, 'peso_id' => null],
             [...$base, 'id' => 4, 'sku' => 'AL-1', 'nombre_sku' => 'Alcohol gel', 'categoria_id' => 8, 'subcategoria_id' => 8],
+            [...$base, 'id' => 5, 'nombre_sku' => 'Sin código'],
         ] as $fila) {
             $legacy->table('productos')->insert($fila);
         }
@@ -79,22 +80,21 @@ class ImportLegacySkusTest extends TestCase
         $this->artisan('legacy:importar-skus')->assertSuccessful();
 
         $sku = Sku::where('legacy_id', 1)->sole();
-        $this->assertSame(['A-1', 'Cocina', 'Galón', 'Compac', 'General'], [$sku->codigo, $sku->categoria, $sku->presentacion, $sku->marca, $sku->grupo]);
+        $this->assertSame(['A-1', 'cocina', '1_galon', 'Compac', 'General'], [$sku->codigo, $sku->categoria, $sku->presentacion, $sku->marca, $sku->grupo]);
         $this->assertSame(7.125, $sku->precio());
         $this->assertSame(4.0, $sku->peso());
         $this->assertSame(EstadoSku::Activo, $sku->estado);
         $this->assertSame(TarifaIva::General, $sku->iva);
     }
 
-    public function test_repeated_or_missing_codes_are_kept_and_reported(): void
+    public function test_repeated_or_missing_codes_are_reported_and_not_saved(): void
     {
-        $this->artisan('legacy:importar-skus')->expectsOutputToContain('código A-1 repetido')->assertSuccessful();
+        $this->artisan('legacy:importar-skus')
+            ->expectsOutputToContain('ya salió en la fila id 1')
+            ->expectsOutputToContain('No tiene código')
+            ->assertSuccessful();
 
-        $repetido = Sku::where('legacy_id', 2)->sole();
-        $this->assertSame('A-1-REP-2', $repetido->codigo);
-        $this->assertSame(EstadoSku::Inactivo, $repetido->estado);
-        $this->assertSame(TarifaIva::Cero, $repetido->iva);
-        $this->assertSame('SIN-CODIGO-3', Sku::where('legacy_id', 3)->sole()->codigo);
+        $this->assertSame([1, 3, 4], Sku::orderBy('legacy_id')->pluck('legacy_id')->all());
     }
 
     public function test_bulk_products_keep_their_price_per_kilo_or_litre(): void
@@ -120,9 +120,10 @@ class ImportLegacySkusTest extends TestCase
         $this->artisan('legacy:importar-skus', ['--fotos' => $carpeta])->assertSuccessful();
         File::deleteDirectory($carpeta);
 
-        $this->assertSame(4, Sku::count());
-        $this->assertSame('skus/antiguo-1.jpg', Sku::where('legacy_id', 1)->sole()->foto);
-        Storage::disk(Sku::DISCO_FOTOS)->assertExists('skus/antiguo-1.jpg');
+        $sku = Sku::where('legacy_id', 1)->sole();
+        $this->assertSame(3, Sku::count());
+        $this->assertSame("skus/importado-{$sku->id}.jpg", $sku->foto);
+        Storage::disk(Sku::DISCO_FOTOS)->assertExists($sku->foto);
     }
 
     public function test_dry_run_saves_nothing(): void

@@ -257,10 +257,11 @@ class SkuResourceTest extends TestCase
     {
         Sku::factory()->create(['categoria' => 'Químicos', 'presentacion' => '1.5 L']);
 
-        $this->assertSame('Químicos', Catalogo::normalizar('categoria', ' QUIMICOS '));
-        $this->assertSame(['Químicos' => 'Químicos'], Catalogo::buscar('categoria', 'quimicos'));
+        $this->assertSame('quimicos', Sku::sole()->categoria);
+        $this->assertSame('quimicos', Catalogo::normalizar('categoria', ' QUIMICOS '));
+        $this->assertSame(['quimicos' => 'Químicos'], Catalogo::buscar('categoria', 'quimicos'));
         $this->assertSame('15 L', Catalogo::normalizar('presentacion', '15 L'));
-        $this->assertSame(['500' => 'Agregar "500"'], Catalogo::buscar('presentacion', '500'));
+        $this->assertSame('Agregar "505"', Catalogo::buscar('presentacion', '505')['505']);
     }
 
     public function test_permissions_decide_who_sees_and_who_manages(): void

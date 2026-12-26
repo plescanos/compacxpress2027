@@ -7,12 +7,14 @@ use App\Enums\PrecioKit;
 use App\Enums\PrecioPor;
 use App\Enums\TarifaIva;
 use App\Enums\TipoSku;
+use App\Support\Catalogo;
 use Database\Factories\SkuFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Storage;
@@ -89,6 +91,11 @@ class Sku extends Model
             if ($sku->precio_por === PrecioPor::Unidad) {
                 $sku->contenido = null;
             }
+            foreach (Catalogo::COLUMNAS as $columna) {
+                if ($sku->isDirty($columna)) {
+                    $sku->{$columna} = Catalogo::registrar($columna, $sku->{$columna});
+                }
+            }
         });
 
         static::saved(function (Sku $sku): void {
@@ -117,6 +124,18 @@ class Sku extends Model
         $limpio = Str::upper(Str::squish((string) $codigo));
 
         return $limpio === '' ? null : $limpio;
+    }
+
+    /** Categoría con su nombre, orden y color; `categoria` es solo el slug. */
+    public function datosCategoria(): BelongsTo
+    {
+        return $this->belongsTo(Categoria::class, 'categoria', 'slug');
+    }
+
+    /** Presentación con su nombre y contenido; `presentacion` es solo el slug. */
+    public function datosPresentacion(): BelongsTo
+    {
+        return $this->belongsTo(Presentacion::class, 'presentacion', 'slug');
     }
 
     /** SKU que contiene el kit, con su cantidad. */
