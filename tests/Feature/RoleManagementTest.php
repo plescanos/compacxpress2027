@@ -17,6 +17,7 @@ use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Arr;
 use Livewire\Livewire;
+use LogicException;
 use Spatie\Permission\Models\Permission;
 use Tests\TestCase;
 
@@ -84,7 +85,7 @@ class RoleManagementTest extends TestCase
         Livewire::test(ListRoles::class)
             ->set('tableRecordsPerPage', 25)
             ->assertTableColumnStateSet('creado_por', $this->admin->name, Role::findByName('contabilidad'))
-            ->assertTableColumnStateSet('creado_por', 'Sistema', Role::findByName('gerente'))
+            ->assertTableColumnStateSet('creado_por', 'Default', Role::findByName('gerente'))
             ->assertTableColumnStateSet('creado_por', 'Sin registro', $sinRegistro);
     }
 
@@ -165,6 +166,20 @@ class RoleManagementTest extends TestCase
         $user->removeRole($custom);
         Livewire::test(ListRoles::class)->callTableAction('delete', $custom);
         $this->assertModelMissing($custom);
+    }
+
+    public function test_default_roles_cannot_be_deleted_by_any_path(): void
+    {
+        $this->assertFalse($this->admin->can('deleteAny', Role::class));
+
+        foreach (array_keys(Access::ROLES) as $name) {
+            $role = Role::findByName($name);
+            $this->assertFalse($this->admin->can('delete', $role));
+            Livewire::test(EditRole::class, ['record' => $role->getRouteKey()])->assertActionHidden('delete');
+        }
+
+        $this->expectException(LogicException::class);
+        Role::findByName('gerente')->delete();
     }
 
     public function test_superusuario_is_never_locked_out(): void

@@ -6,6 +6,7 @@ use App\Support\Access;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
+use LogicException;
 use Spatie\Permission\Models\Role as SpatieRole;
 
 /**
@@ -36,10 +37,10 @@ class Role extends SpatieRole
         return $this->belongsTo(User::class, 'creado_por');
     }
 
-    /** "Sistema", el nombre de quien lo creó, o "Sin registro" si no se guardó ese dato. */
+    /** "Default" si viene con el programa, el nombre de quien lo creó, o "Sin registro" si no se guardó ese dato. */
     public function nombreCreador(): string
     {
-        return $this->isSystem() ? 'Sistema' : ($this->creador->name ?? 'Sin registro');
+        return $this->isSystem() ? 'Default' : ($this->creador->name ?? 'Sin registro');
     }
 
     protected static function booted(): void
@@ -50,6 +51,11 @@ class Role extends SpatieRole
             $role->etiqueta ??= $info['etiqueta'] ?? Str::headline($role->name);
             $role->descripcion ??= $info['descripcion'] ?? null;
             $role->creado_por ??= Auth::id();
+        });
+
+        // Último seguro, además de RolePolicy: ningún proceso puede borrar un rol del sistema.
+        static::deleting(function (Role $role): void {
+            throw_if($role->isSystem(), LogicException::class, "El rol {$role->name} viene con el programa y no se puede borrar.");
         });
     }
 }
