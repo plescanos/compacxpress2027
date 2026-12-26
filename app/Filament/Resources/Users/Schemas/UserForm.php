@@ -9,8 +9,11 @@ use App\Support\Ciudad;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\FontWeight;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Auth;
 
 class UserForm
@@ -48,8 +51,12 @@ class UserForm
                             ->rule('min:8')
                             ->required(fn (string $operation): bool => $operation === 'create')
                             ->dehydrated(fn (?string $state): bool => filled($state))
-                            ->helperText(fn (string $operation): ?string => $operation === 'edit'
-                                ? 'Déjela vacía para no cambiarla.'
+                            ->placeholder(fn (string $operation): ?string => $operation === 'edit' ? 'Sin cambios' : null)
+                            ->belowContent(fn (string $operation): ?Text => $operation === 'edit'
+                                ? Text::make('Déjela vacía para conservar la contraseña actual.')
+                                    ->color('warning')
+                                    ->icon(Heroicon::ExclamationTriangle)
+                                    ->weight(FontWeight::Medium)
                                 : null),
                     ]),
                 Section::make('Tipo y permisos')

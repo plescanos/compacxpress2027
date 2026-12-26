@@ -12,6 +12,7 @@ use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -143,5 +144,29 @@ class UserResourceFormTest extends TestCase
         $this->get(UserResource::getUrl('edit', ['record' => $user]))
             ->assertOk()
             ->assertSeeInOrder(['Guardar y cerrar', 'Guardar', 'Regresar']);
+    }
+
+    public function test_password_hint_appears_only_when_editing(): void
+    {
+        $user = User::factory()->empresa()->create();
+
+        $this->get(UserResource::getUrl('edit', ['record' => $user]))
+            ->assertSee('Déjela vacía para conservar la contraseña actual.')
+            ->assertSee('Sin cambios');
+
+        $this->get(UserResource::getUrl('create'))
+            ->assertDontSee('Déjela vacía para conservar la contraseña actual.');
+    }
+
+    public function test_empty_password_on_edit_keeps_the_current_one(): void
+    {
+        $user = User::factory()->empresa()->create(['password' => 'clave-original-1']);
+
+        Livewire::test(EditUser::class, ['record' => $user->getRouteKey()])
+            ->fillForm(['password' => ''])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertTrue(Hash::check('clave-original-1', $user->fresh()->password));
     }
 }
