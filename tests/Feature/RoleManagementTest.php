@@ -113,6 +113,20 @@ class RoleManagementTest extends TestCase
         $this->assertPermissions([], $cliente);
     }
 
+    public function test_form_buttons_stay_visible_on_every_create_and_edit_screen(): void
+    {
+        $urls = [
+            RoleResource::getUrl('create'),
+            RoleResource::getUrl('edit', ['record' => Role::findByName('asesor')]),
+            UserResource::getUrl('create'),
+            UserResource::getUrl('edit', ['record' => $this->admin]),
+        ];
+
+        foreach ($urls as $url) {
+            $this->get($url)->assertOk()->assertSee('<form id="form"', false)->assertSee('form#form > :last-child', false);
+        }
+    }
+
     public function test_role_names_cannot_be_repeated(): void
     {
         Livewire::test(CreateRole::class)
