@@ -66,6 +66,9 @@ class UserForm
                             ->label('Tipo de usuario')
                             ->options(UserType::class)
                             ->default(UserType::Cliente)
+                            // Solo un superusuario puede nombrar a otro.
+                            ->disableOptionWhen(fn (string $value): bool => $value === UserType::Superusuario->value
+                                && ! Auth::user()?->isSuperusuario())
                             ->required()
                             ->live()
                             ->native(false),
@@ -84,9 +87,10 @@ class UserForm
                             ->visible(fn (Get $get): bool => in_array($get('tipo_usuario'), [UserType::Cliente, UserType::Cliente->value], true)),
                         Select::make('roles')
                             ->label('Roles')
-                            ->relationship('roles', 'name')
+                            ->relationship('roles', 'etiqueta')
                             ->multiple()
                             ->preload()
+                            ->helperText('Puede tener varios roles: se suman los permisos de todos.')
                             ->visible(fn (): bool => Auth::user()?->can('roles.gestionar') ?? false)
                             ->columnSpanFull(),
                     ]),

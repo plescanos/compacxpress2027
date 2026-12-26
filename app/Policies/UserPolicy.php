@@ -31,9 +31,10 @@ class UserPolicy
         return $user->can('usuarios.gestionar');
     }
 
+    /** A un superusuario solo lo edita otro superusuario (ver before). */
     public function update(User $user, User $model): bool
     {
-        return $user->can('usuarios.gestionar');
+        return $user->can('usuarios.gestionar') && ! $model->isSuperusuario();
     }
 
     /** Los usuarios no se borran: se desactivan, para conservar el historial de órdenes. */

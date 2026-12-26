@@ -3,7 +3,10 @@
 namespace App\Support;
 
 /**
- * Catálogo central de roles y permisos.
+ * Catálogo central de permisos y valores iniciales de los roles.
+ *
+ * Los permisos se definen aquí porque el código los comprueba. Los roles viven en la base de datos
+ * y se administran en /admin/roles: lo de aquí es solo el punto de partida (ver RolesAndPermissionsSeeder).
  *
  * Los roles reemplazan a los "departamentos" (tipo_u_empresa) del extranet antiguo,
  * donde los permisos se aplicaban ocultando botones con JavaScript.
@@ -20,7 +23,7 @@ final class Access
     public const PERMISSIONS = [
         'usuarios.ver' => 'Ver usuarios',
         'usuarios.gestionar' => 'Crear, editar y desactivar usuarios',
-        'roles.gestionar' => 'Asignar roles',
+        'roles.gestionar' => 'Crear, editar y asignar roles',
         // Se usarán en los próximos módulos:
         'clientes.ver' => 'Ver clientes',
         'clientes.gestionar' => 'Gestionar clientes',
@@ -35,6 +38,53 @@ final class Access
     ];
 
     /**
+     * Agrupación de los permisos en la pantalla de roles, por módulo.
+     * `disponible` indica si el módulo ya existe; si no, el permiso se guarda pero aún no tiene efecto.
+     *
+     * @var array<string, array{titulo: string, disponible: bool, permisos: list<string>}>
+     */
+    public const GROUPS = [
+        'acceso' => [
+            'titulo' => 'Usuarios y roles',
+            'disponible' => true,
+            'permisos' => ['usuarios.ver', 'usuarios.gestionar', 'roles.gestionar'],
+        ],
+        'clientes' => [
+            'titulo' => 'Clientes',
+            'disponible' => false,
+            'permisos' => ['clientes.ver', 'clientes.gestionar'],
+        ],
+        'productos' => [
+            'titulo' => 'Productos',
+            'disponible' => false,
+            'permisos' => ['productos.ver', 'productos.gestionar'],
+        ],
+        'ordenes' => [
+            'titulo' => 'Órdenes de compra',
+            'disponible' => false,
+            'permisos' => ['oc.crear', 'oc.ver', 'oc.aprobar', 'oc.producir', 'oc.facturar', 'oc.despachar'],
+        ],
+    ];
+
+    /**
+     * Nombre visible y descripción inicial de los roles del sistema.
+     *
+     * @var array<string, array{etiqueta: string, descripcion: string}>
+     */
+    public const ROLE_INFO = [
+        'gerente' => ['etiqueta' => 'Gerente', 'descripcion' => 'Acceso completo.'],
+        'it' => ['etiqueta' => 'IT', 'descripcion' => 'Administración técnica del sistema.'],
+        'jefe_comercial' => ['etiqueta' => 'Jefe comercial', 'descripcion' => 'Gestiona clientes y aprueba órdenes.'],
+        'asesor' => ['etiqueta' => 'Asesor', 'descripcion' => 'Gestiona clientes y consulta sus órdenes.'],
+        'asistente_administrativo' => ['etiqueta' => 'Asistente administrativo', 'descripcion' => 'Solo consulta.'],
+        'produccion' => ['etiqueta' => 'Producción', 'descripcion' => 'Avanza las órdenes en producción.'],
+        'facturacion' => ['etiqueta' => 'Facturación', 'descripcion' => 'Registra la factura de las órdenes.'],
+        'despacho' => ['etiqueta' => 'Despacho', 'descripcion' => 'Despacha las órdenes.'],
+        self::ROLE_CLIENTE => ['etiqueta' => 'Cliente', 'descripcion' => 'Crea órdenes desde el portal de clientes.'],
+    ];
+
+    /**
+     * Permisos iniciales de cada rol del sistema.
      * Rol => permisos ('*' = todos). Los nombres son los de `rol_empresa` en la base actual.
      *
      * @var array<string, list<string>>
@@ -50,4 +100,32 @@ final class Access
         'despacho' => ['oc.ver', 'oc.despachar'],
         self::ROLE_CLIENTE => ['oc.crear'],
     ];
+
+    /** @return list<string> */
+    public static function permisosIniciales(string $rol): array
+    {
+        $permisos = self::ROLES[$rol] ?? [];
+
+        return $permisos === ['*'] ? array_keys(self::PERMISSIONS) : $permisos;
+    }
+
+    /**
+     * Agrega el permiso "ver" de cada módulo en el que se marcó otra acción: sin él,
+     * la persona no podría abrir la pantalla. `oc.crear` es del portal y no lo necesita.
+     *
+     * @param  list<string>  $permisos
+     * @return list<string>
+     */
+    public static function conPermisosDeVer(array $permisos): array
+    {
+        foreach ($permisos as $permiso) {
+            $ver = strstr($permiso, '.', true).'.ver';
+
+            if ($permiso !== 'oc.crear' && isset(self::PERMISSIONS[$ver])) {
+                $permisos[] = $ver;
+            }
+        }
+
+        return array_values(array_unique($permisos));
+    }
 }

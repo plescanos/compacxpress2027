@@ -48,7 +48,7 @@ class UsersTable
                     ->searchable()
                     ->sortable()
                     ->toggleable(),
-                TextColumn::make('roles.name')
+                TextColumn::make('roles.etiqueta')
                     ->label('Roles')
                     ->badge()
                     ->separator(','),
@@ -76,7 +76,7 @@ class UsersTable
                     ->options(fn (): array => array_combine(Ciudad::opciones(), Ciudad::opciones()) ?: []),
                 SelectFilter::make('roles')
                     ->label('Rol')
-                    ->relationship('roles', 'name'),
+                    ->relationship('roles', 'etiqueta'),
             ])
             ->recordActions([
                 EditAction::make(),
