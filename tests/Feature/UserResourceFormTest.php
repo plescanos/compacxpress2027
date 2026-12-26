@@ -49,6 +49,24 @@ class UserResourceFormTest extends TestCase
             ->assertSee('Franquiciado');
     }
 
+    public function test_client_created_in_users_gets_the_client_role_like_in_clientes(): void
+    {
+        Livewire::test(CreateUser::class)
+            ->fillForm([
+                'name' => 'Local Este',
+                'email' => 'este@ejemplo.com',
+                'password' => 'clave-segura-123',
+                'tipo_usuario' => UserType::Cliente->value,
+                'tipo_cliente' => ClientType::Comercial->value,
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $user = User::where('email', 'este@ejemplo.com')->sole();
+        $this->assertSame(['cliente'], $user->getRoleNames()->all());
+        $this->assertNotNull($user->cliente);
+    }
+
     public function test_client_type_is_required_for_clients(): void
     {
         Livewire::test(CreateUser::class)

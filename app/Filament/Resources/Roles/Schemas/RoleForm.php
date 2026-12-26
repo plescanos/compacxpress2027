@@ -10,6 +10,7 @@ use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -36,6 +37,7 @@ class RoleForm
                             ->label('Descripción')
                             ->maxLength(255),
                     ]),
+                Text::make('Si marca una acción de un módulo, al guardar se agrega sola la de "Ver": sin ella no se puede abrir la pantalla.'),
                 Actions::make([
                     Action::make('seleccionarTodosLosPermisos')
                         ->label('Seleccionar todos los permisos')

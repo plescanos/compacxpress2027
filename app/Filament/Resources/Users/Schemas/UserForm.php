@@ -10,6 +10,7 @@ use App\Support\Access;
 use App\Support\Ciudad;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
@@ -25,6 +26,11 @@ class UserForm
     {
         return $schema
             ->components([
+                Callout::make('¿Va a crear un cliente?')
+                    ->description('Es mejor hacerlo desde Clientes: ahí llena todos sus datos y su usuario se crea solo. Si lo crea aquí, también aparecerá en Clientes, pero tendrá que completar allá el RUC, el asesor y lo demás.')
+                    ->info()
+                    ->visibleOn('create')
+                    ->columnSpanFull(),
                 Section::make('Datos de acceso')
                     ->columns(2)
                     ->schema([
@@ -60,9 +66,10 @@ class UserForm
                                     ->color('warning')
                                     ->icon(Heroicon::ExclamationTriangle)
                                     ->weight(FontWeight::Medium)
-                                : null),
+                                : Text::make('El sistema no la envía por correo: désela usted a la persona.')),
                     ]),
                 Section::make('Tipo y permisos')
+                    ->description('El tipo decide a qué pantalla entra (administración o portal). Los roles deciden qué puede hacer adentro.')
                     ->columns(2)
                     ->schema([
                         Select::make('tipo_usuario')
@@ -75,7 +82,8 @@ class UserForm
                                 && ! Auth::user()?->isSuperusuario())
                             ->required()
                             ->live()
-                            ->native(false),
+                            ->native(false)
+                            ->helperText(fn (Get $get, ?User $record): ?string => self::ayudaDelTipo($get('tipo_usuario'), $record)),
                         Select::make('status')
                             ->label('Estado')
                             ->options(UserStatus::class)
@@ -102,10 +110,23 @@ class UserForm
                             )
                             ->multiple()
                             ->preload()
-                            ->helperText('Puede tener varios roles: se suman los permisos de todos.')
+                            ->helperText('Puede tener varios roles: se suman los permisos de todos. Un cliente nuevo sin rol recibe el rol Cliente.')
                             ->visible(fn (): bool => Auth::user()?->can('roles.gestionar') ?? false)
                             ->columnSpanFull(),
                     ]),
             ]);
+    }
+
+    private static function ayudaDelTipo(UserType|string|null $tipo, ?User $record): ?string
+    {
+        $tipo = is_string($tipo) ? UserType::tryFrom($tipo) : $tipo;
+
+        return match (true) {
+            $record?->tipo_usuario === UserType::Cliente && $tipo !== null && $tipo !== UserType::Cliente => 'Dejará de aparecer en Clientes y ya no entrará al portal. Sus datos de cliente se conservan.',
+            $tipo === UserType::Cliente => 'Entra al portal. También aparece en Clientes, donde están su RUC, asesor y demás datos.',
+            $tipo === UserType::Empresa => 'Entra a la administración y hace lo que permitan sus roles.',
+            $tipo === UserType::Superusuario => 'Entra a la administración con todos los permisos, tenga o no roles.',
+            default => null,
+        };
     }
 }

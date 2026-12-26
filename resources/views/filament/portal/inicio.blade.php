@@ -50,6 +50,15 @@
             color: var(--gray-600);
         }
 
+        .portal-ayuda {
+            font-size: 0.875rem;
+            color: var(--gray-600);
+        }
+
+        .dark .portal-ayuda {
+            color: var(--gray-400);
+        }
+
         .dark .portal-acceso {
             border-color: var(--gray-700);
             background-color: var(--gray-900);
@@ -85,4 +94,9 @@
             </{{ $etiqueta }}>
         @endforeach
     </div>
+
+    <p class="portal-ayuda">
+        Para cambiar su nombre, correo o contraseña, abra el menú de arriba a la derecha y entre a su perfil.
+        Para cambiar los demás datos de su empresa, escriba a Compac.
+    </p>
 </x-filament-panels::page>

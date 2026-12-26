@@ -75,10 +75,14 @@ class ClienteForm
                             ->columnSpanFull(),
                     ]),
                 Section::make('Acceso al portal')
+                    ->description(fn (string $operation): string => $operation === 'create'
+                        ? 'Con estos datos se crea su usuario: no hace falta crearlo también en Usuarios.'
+                        : 'Es el mismo usuario que aparece en Usuarios: un cambio en una pantalla se ve en la otra.')
                     ->columns(2)
                     ->schema([
                         TextInput::make('acceso.name')
                             ->label('Nombre del contacto')
+                            ->helperText('La persona que entra al portal.')
                             ->required()
                             ->maxLength(255),
                         TextInput::make('acceso.phone')
@@ -112,10 +116,11 @@ class ClienteForm
                                     ->color('warning')
                                     ->icon(Heroicon::ExclamationTriangle)
                                     ->weight(FontWeight::Medium)
-                                : null)
+                                : Text::make('El sistema no la envía por correo: désela usted al cliente.'))
                             ->columnSpanFull(),
                     ]),
                 Section::make('Condiciones de compra')
+                    ->description('Por ahora solo se guardan. Se aplicarán cuando existan las órdenes de compra.')
                     ->columns(3)
                     ->schema([
                         TextInput::make('orden_minima')
@@ -129,7 +134,7 @@ class ClienteForm
                             ->integer()
                             ->minValue(0)
                             ->maxValue(4294967295)
-                            ->helperText('Vacío: sin cupo.'),
+                            ->helperText('Lo máximo que puede comprar en un mes. Vacío: sin cupo.'),
                         TextInput::make('flete_por_kilo')
                             ->label('Flete por kilo')
                             ->numeric()
@@ -140,10 +145,12 @@ class ClienteForm
                     ]),
                 // Datos nuevos y opcionales, separados para poder quitarlos sin tocar lo demás.
                 Section::make('Crédito (opcional)')
+                    ->description('Por ahora solo se guarda: el sistema todavía no lo controla.')
                     ->columns(2)
                     ->schema([
                         TextInput::make('limite_credito')
                             ->label('Límite de crédito')
+                            ->helperText('Lo máximo que puede deber. No es el cupo mensual.')
                             ->numeric()
                             ->prefix('$')
                             ->step(0.01)
@@ -151,6 +158,7 @@ class ClienteForm
                             ->maxValue(9999999999.99),
                         TextInput::make('plazo_pago_dias')
                             ->label('Plazo de pago')
+                            ->helperText('Días que tiene para pagar.')
                             ->integer()
                             ->suffix('días')
                             ->minValue(0)
