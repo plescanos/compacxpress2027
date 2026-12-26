@@ -32,6 +32,8 @@ class CategoriaResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Comercial';
 
+    protected static ?string $navigationParentItem = 'SKU';
+
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
