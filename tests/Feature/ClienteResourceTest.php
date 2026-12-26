@@ -1,0 +1,166 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\ClientType;
+use App\Enums\UserStatus;
+use App\Enums\UserType;
+use App\Filament\Resources\Clientes\ClienteResource;
+use App\Filament\Resources\Clientes\Pages\CreateCliente;
+use App\Filament\Resources\Clientes\Pages\EditCliente;
+use App\Filament\Resources\Clientes\Pages\ListClientes;
+use App\Models\Cliente;
+use App\Models\User;
+use Database\Seeders\RolesAndPermissionsSeeder;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class ClienteResourceTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(RolesAndPermissionsSeeder::class);
+        $this->actingAs($this->empleado('jefe_comercial'));
+        Filament::setCurrentPanel('admin');
+    }
+
+    private function empleado(string $rol): User
+    {
+        return User::factory()->empresa()->create()->assignRole($rol);
+    }
+
+    public function test_creates_the_client_with_its_portal_user(): void
+    {
+        $asesor = $this->empleado('asesor');
+
+        Livewire::test(CreateCliente::class)
+            ->fillForm([
+                'nombre_comercial' => 'Hotel Andino',
+                'codigo' => 'C-001',
+                'ruc' => '1790012345001',
+                'asesor_id' => $asesor->id,
+                'orden_minima' => 50,
+                'flete_por_kilo' => '0.125',
+                'acceso' => [
+                    'name' => 'María Pérez',
+                    'email' => 'maria@ejemplo.com',
+                    'password' => 'clave-segura-123',
+                    'tipo_cliente' => ClientType::Hotelero->value,
+                    'ciudad' => 'santo domingo',
+                    'status' => UserStatus::Activo->value,
+                ],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors()
+            ->assertRedirect(ClienteResource::getUrl('index'));
+
+        $cliente = Cliente::where('codigo', 'C-001')->sole();
+        $this->assertSame('Hotel Andino', $cliente->nombre_comercial);
+        $this->assertSame('0.125', $cliente->flete_por_kilo);
+        $this->assertTrue($cliente->asesor->is($asesor));
+        $this->assertSame(UserType::Cliente, $cliente->user->tipo_usuario);
+        $this->assertSame('Santo Domingo', $cliente->user->ciudad);
+        $this->assertTrue($cliente->user->hasRole('cliente'));
+        $this->assertTrue(Hash::check('clave-segura-123', $cliente->user->password));
+    }
+
+    public function test_edits_client_and_user_data_keeping_the_password(): void
+    {
+        $cliente = Cliente::factory()->create();
+        $cliente->user->update(['password' => 'clave-original-1', 'tipo_cliente' => ClientType::Comercial]);
+
+        Livewire::test(EditCliente::class, ['record' => $cliente->getRouteKey()])
+            ->assertFormSet(['nombre_comercial' => $cliente->nombre_comercial, 'acceso.email' => $cliente->user->email])
+            ->fillForm(['nombre_comercial' => 'Nuevo nombre', 'acceso.status' => UserStatus::Inactivo->value])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $cliente = $cliente->fresh();
+        $this->assertSame('Nuevo nombre', $cliente->nombre_comercial);
+        $this->assertSame(UserStatus::Inactivo, $cliente->user->status);
+        $this->assertTrue(Hash::check('clave-original-1', $cliente->user->password));
+    }
+
+    public function test_rejects_repeated_email_and_code_and_invalid_ruc(): void
+    {
+        $otro = Cliente::factory()->create(['codigo' => 'C-001']);
+        $cliente = Cliente::factory()->create();
+        $cliente->user->update(['tipo_cliente' => ClientType::Comercial]);
+
+        Livewire::test(EditCliente::class, ['record' => $cliente->getRouteKey()])
+            ->fillForm(['codigo' => 'C-001', 'ruc' => '123', 'acceso.email' => $otro->user->email])
+            ->call('save')
+            ->assertHasFormErrors(['codigo', 'ruc', 'acceso.email']);
+    }
+
+    public function test_imported_client_with_bad_ruc_and_repeated_code_can_still_be_edited(): void
+    {
+        Cliente::factory()->create(['codigo' => 'C-001']);
+        $cliente = Cliente::factory()->create(['codigo' => 'C-001', 'ruc' => 'pendiente']);
+        $cliente->user->update(['tipo_cliente' => ClientType::Comercial]);
+
+        Livewire::test(EditCliente::class, ['record' => $cliente->getRouteKey()])
+            ->fillForm(['telefono' => '02 234 5678 ext. 12'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('02 234 5678 ext. 12', $cliente->fresh()->telefono);
+    }
+
+    public function test_client_users_created_elsewhere_are_listed_and_staff_is_not(): void
+    {
+        $cliente = User::factory()->cliente()->create()->cliente;
+        $exCliente = User::factory()->cliente()->create();
+        $exCliente->update(['tipo_usuario' => UserType::Empresa]);
+
+        Livewire::test(ListClientes::class)
+            ->assertCanSeeTableRecords([$cliente])
+            ->assertCanNotSeeTableRecords([$exCliente->cliente]);
+    }
+
+    public function test_list_searches_sorts_and_filters(): void
+    {
+        $asesor = $this->empleado('asesor');
+        $zeta = Cliente::factory()->create(['nombre_comercial' => 'Zeta', 'asesor_id' => $asesor->id]);
+        $zeta->user->update(['ciudad' => 'Quito']);
+        // Sin nombre comercial: se muestra, busca y ordena por el nombre del usuario.
+        $alfa = User::factory()->cliente()->create(['name' => 'alfa', 'ciudad' => 'Ambato'])->cliente;
+
+        Livewire::test(ListClientes::class)
+            ->assertCanSeeTableRecords([$alfa, $zeta], inOrder: true)
+            ->sortTable('nombre_comercial', 'desc')
+            ->assertCanSeeTableRecords([$zeta, $alfa], inOrder: true)
+            ->searchTable('alfa')
+            ->assertCanSeeTableRecords([$alfa])
+            ->assertCanNotSeeTableRecords([$zeta])
+            ->searchTable('')
+            ->filterTable('ciudad', 'Quito')
+            ->assertCanSeeTableRecords([$zeta])
+            ->assertCanNotSeeTableRecords([$alfa])
+            ->resetTableFilters()
+            ->filterTable('asesor_id', 'ninguno')
+            ->assertCanSeeTableRecords([$alfa])
+            ->assertCanNotSeeTableRecords([$zeta]);
+    }
+
+    public function test_permissions_decide_who_views_and_who_edits(): void
+    {
+        $cliente = Cliente::factory()->create();
+        $ver = ClienteResource::getUrl('view', ['record' => $cliente]);
+        $editar = ClienteResource::getUrl('edit', ['record' => $cliente]);
+
+        $this->actingAs($this->empleado('asistente_administrativo'));
+        $this->get($ver)->assertOk()->assertSee('Regresar');
+        $this->get($editar)->assertForbidden();
+        $this->get(ClienteResource::getUrl('create'))->assertForbidden();
+
+        $this->actingAs($this->empleado('asesor'))->get($editar)->assertOk();
+        $this->actingAs($this->empleado('despacho'))->get(ClienteResource::getUrl('index'))->assertForbidden();
+    }
+}

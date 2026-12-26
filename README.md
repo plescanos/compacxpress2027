@@ -8,7 +8,7 @@ Nueva versión del extranet de Compac, reescrita en **Laravel 13 + Filament 5** 
 |---|--------|--------|
 | 1 | Acceso: usuarios, roles, paneles, importación de usuarios antiguos | Listo para revisión |
 | 2 | Gestión de roles y permisos | Listo para revisión |
-| 3 | Clientes | Pendiente |
+| 3 | Clientes y portada del portal | Listo para revisión |
 | 4 | Catálogo de productos | Pendiente |
 | 5 | Órdenes de compra (aprobación → producción → facturación → despacho) | Pendiente |
 | 6 | Precios y listas de precios | Pendiente (se define después) |
@@ -30,6 +30,16 @@ Los roles se administran en `/admin/roles` (permiso `roles.gestionar`). Un usuar
 - Los roles del sistema no se pueden borrar, porque el código y la importación los usan por su nombre interno. Los personalizados se borran cuando ningún usuario los tiene.
 - El rol `it` está bloqueado: solo un usuario de IT puede cambiarlo, asignarlo o quitarlo, y editar a quien lo tiene. Ni el gerente ni un superusuario sin ese rol pueden. Si no queda ningún usuario de IT activo, un superusuario puede nombrar al primero.
 - Un superusuario conserva todos los permisos aunque se editen los roles, y solo otro superusuario puede nombrarlo o editarlo.
+
+## Clientes
+
+Se administran en `/admin/clientes`: `clientes.ver` permite consultarlos y `clientes.gestionar`, crearlos y editarlos. No se borran, se desactivan.
+
+- Los datos comerciales están en la tabla `clientes`; los de acceso (nombre, correo, clave, estado, tipo y ciudad) siguen en `users`. Cada usuario de tipo cliente tiene su registro en `clientes`, que se crea solo al guardarlo, y el formulario edita las dos tablas a la vez.
+- El código repetido y el RUC (10 o 13 dígitos) se validan solo cuando cambian, para poder editar los clientes importados que traigan errores.
+- Límite de crédito y plazo de pago son opcionales. Para quitarlos: su migración (`add_credito_to_clientes_table`), su sección en `ClienteForm` y las dos columnas en el modelo `Cliente`.
+
+La portada de `/portal` muestra los accesos del cliente. Se definen en `App\Filament\Portal\Pages\Inicio::accesos()`: el que no tiene `url` aparece como "Próximamente".
 
 ## Instalación local
 
@@ -55,6 +65,17 @@ php artisan legacy:importar-usuarios
 ```
 
 Si la columna `password` ya tiene la clave cifrada, se copia tal cual; si no, se cifra `old_password`. Así cada usuario entra con su clave de siempre. El tipo, estado, tipo de cliente y rol se leen de las columnas de texto (`tipo_usuario`, `status`, `tipo_cliente`, `rol_empresa`), y la ciudad se copia como texto. Se puede repetir sin duplicar. Los correos vacíos o repetidos se omiten y se listan para revisión.
+
+### Datos comerciales de los clientes
+
+Después de importar los usuarios:
+
+```bash
+php artisan legacy:importar-clientes --dry-run
+php artisan legacy:importar-clientes
+```
+
+`asesor_id` vale 1 por defecto en la tabla antigua, así que ese valor se importa como "sin asesor" (se cambia en `config/legacy.php`). Al repetir la importación, los datos antiguos reemplazan los editados en el sistema nuevo, menos los de crédito. La base antigua solo se lee.
 
 ## Pruebas
 

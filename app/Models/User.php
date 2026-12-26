@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Spatie\Permission\Traits\HasRoles;
@@ -53,6 +54,12 @@ class User extends Authenticatable implements FilamentUser
             'portal' => $this->tipo_usuario === UserType::Cliente,
             default => false,
         };
+    }
+
+    /** Datos comerciales, solo para usuarios de tipo cliente. */
+    public function cliente(): HasOne
+    {
+        return $this->hasOne(Cliente::class);
     }
 
     public function isActive(): bool
@@ -100,6 +107,15 @@ class User extends Authenticatable implements FilamentUser
             if ($user->isDirty('ciudad')) {
                 $user->ciudad = Ciudad::resolver($user->ciudad);
                 $user->ciudad_slug = Ciudad::slug($user->ciudad);
+            }
+        });
+
+        // Todo usuario de tipo cliente aparece en Clientes, se cree donde se cree.
+        static::saved(function (User $user): void {
+            $esCliente = ($user->tipo_usuario ?? UserType::Cliente) === UserType::Cliente;
+
+            if ($esCliente && ($user->wasRecentlyCreated || $user->wasChanged('tipo_usuario'))) {
+                $user->cliente()->firstOrCreate();
             }
         });
     }
