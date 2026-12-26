@@ -1,0 +1,120 @@
+<?php
+
+namespace App\Filament\Resources\Skus\Tables;
+
+use App\Enums\EstadoSku;
+use App\Enums\TipoSku;
+use App\Models\Sku;
+use App\Support\Catalogo;
+use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
+use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\ImageColumn;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
+use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+
+class SkusTable
+{
+    public static function configure(Table $table): Table
+    {
+        return $table
+            ->columns([
+                ImageColumn::make('foto')
+                    ->label('Foto')
+                    ->disk(Sku::DISCO_FOTOS)
+                    ->checkFileExistence(false)
+                    ->square()
+                    ->imageSize(40),
+                TextColumn::make('codigo')
+                    ->label('Código')
+                    ->searchable()
+                    ->sortable(),
+                TextColumn::make('nombre')
+                    ->label('Nombre')
+                    ->description(fn (Sku $record): ?string => $record->presentacion)
+                    ->searchable(['nombre', 'presentacion'])
+                    ->sortable()
+                    ->wrap(),
+                TextColumn::make('tipo')
+                    ->label('Tipo')
+                    ->badge(),
+                TextColumn::make('categoria')
+                    ->label('Categoría')
+                    ->placeholder('—')
+                    ->searchable()
+                    ->sortable(),
+                TextColumn::make('marca')
+                    ->label('Marca')
+                    ->placeholder('—')
+                    ->searchable()
+                    ->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('precio')
+                    ->label('Precio sin IVA')
+                    ->state(fn (Sku $record): ?string => self::dinero($record->precio()))
+                    ->description(fn (Sku $record): ?string => ($total = self::total($record->precioConIva())) === null ? null : "{$total} con IVA")
+                    ->placeholder('Falta un dato')
+                    ->alignEnd(),
+                TextColumn::make('peso')
+                    ->label('Peso')
+                    ->badge(fn (Sku $record): bool => $record->peso() === null)
+                    ->state(fn (Sku $record): string => ($peso = $record->peso()) === null ? 'Sin peso' : self::numero($peso).' kg')
+                    ->color(fn (Sku $record): ?string => $record->peso() === null ? 'warning' : null)
+                    ->tooltip(fn (Sku $record): ?string => $record->peso() === null ? 'Sin el peso no se puede calcular el transporte.' : null)
+                    ->alignEnd(),
+                TextColumn::make('estado')
+                    ->label('Estado')
+                    ->badge(),
+            ])
+            ->defaultSort('nombre')
+            ->filters([
+                SelectFilter::make('estado')
+                    ->label('Estado')
+                    ->options(EstadoSku::class),
+                SelectFilter::make('tipo')
+                    ->label('Tipo')
+                    ->options(TipoSku::class),
+                SelectFilter::make('categoria')
+                    ->label('Categoría')
+                    ->options(fn (): array => Catalogo::opciones('categoria')),
+                SelectFilter::make('marca')
+                    ->label('Marca')
+                    ->options(fn (): array => Catalogo::opciones('marca')),
+                Filter::make('sin_peso')
+                    ->label('Solo los que no tienen peso')
+                    ->query(fn (Builder $query): Builder => $query->where('tipo', TipoSku::Simple)->whereNull('peso_kg')),
+            ])
+            ->recordActions([
+                ViewAction::make()
+                    ->hidden(fn (Sku $record): bool => auth()->user()->can('update', $record)),
+                EditAction::make(),
+            ])
+            ->emptyStateIcon(Heroicon::OutlinedCube)
+            ->emptyStateHeading('Todavía no hay SKU')
+            ->emptyStateDescription('Empiece por los productos. Los kits se arman después, eligiendo productos ya creados.');
+    }
+
+    /** $12.50, o con el tercer decimal solo si lo tiene. */
+    public static function dinero(?float $valor): ?string
+    {
+        if ($valor === null) {
+            return null;
+        }
+
+        return '$'.number_format($valor, round($valor, 2) === round($valor, 3) ? 2 : 3);
+    }
+
+    /** Con IVA se muestra en centavos, como en una factura. */
+    public static function total(?float $valor): ?string
+    {
+        return $valor === null ? null : '$'.number_format($valor, 2);
+    }
+
+    /** Sin ceros de más: 1.500 → 1.5. */
+    public static function numero(float $valor): string
+    {
+        return rtrim(rtrim(number_format($valor, 3), '0'), '.');
+    }
+}

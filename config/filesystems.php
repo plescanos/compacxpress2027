@@ -41,7 +41,8 @@ return [
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),
-            'url' => rtrim(env('APP_URL', 'http://localhost'), '/').'/storage',
+            // Relativa, para que las fotos se vean igual en localhost:8000, en Herd (.test) y en el servidor.
+            'url' => '/storage',
             'visibility' => 'public',
             'throw' => false,
             'report' => false,

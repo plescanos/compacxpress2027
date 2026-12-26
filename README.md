@@ -9,7 +9,7 @@ Nueva versión del extranet de Compac, reescrita en **Laravel 13 + Filament 5** 
 | 1 | Acceso: usuarios, roles, paneles, importación de usuarios antiguos | Listo para revisión |
 | 2 | Gestión de roles y permisos | Listo para revisión |
 | 3 | Clientes y portada del portal | Listo para revisión |
-| 4 | Catálogo de productos | Pendiente |
+| 4 | SKU: productos y kits | Listo para revisión |
 | 5 | Órdenes de compra (aprobación → producción → facturación → despacho) | Pendiente |
 | 6 | Precios y listas de precios | Pendiente (se define después) |
 
@@ -44,6 +44,18 @@ Se administran en `/admin/clientes`: `clientes.ver` permite consultarlos y `clie
 - Límite de crédito y plazo de pago son opcionales. Para quitarlos: su migración (`add_credito_to_clientes_table`), su sección en `ClienteForm` y las dos columnas en el modelo `Cliente`.
 
 La portada de `/portal` muestra los accesos del cliente. Se definen en `App\Filament\Portal\Pages\Inicio::accesos()`: el que no tiene `url` aparece como "Próximamente".
+
+## SKU
+
+Un SKU es lo que se vende: un producto o un kit de varios. Se administran en `/admin/skus`: `productos.ver` permite consultarlos y `productos.gestionar`, crearlos y editarlos. No se borran, se desactivan.
+
+- El precio y el peso se leen con `Sku::precio()`, `precioConIva()` y `peso()`, no de las columnas: un kit los calcula desde sus componentes y, si el precio es por kilo o litro, se multiplica por el contenido del envase.
+- Cada kit usa la suma de sus componentes o un precio propio (`skus.precio_kit`). Un kit no puede contener otro kit.
+- El IVA se guarda como `general` o `cero`. El porcentaje general está en `config/skus.php` (`IVA_GENERAL` en `.env`).
+- Categoría, presentación, marca y grupo son texto, sin tablas aparte: el formulario sugiere los ya usados y permite agregar otros.
+- `perseo_id` y `perseo_sincronizado_at` están reservados para enlazar con Perseo. Todavía no hay conexión.
+- Las fotos se guardan en `storage/app/public/skus`. Una sola vez por instalación: `php artisan storage:link`.
+- `php artisan legacy:importar-skus [--dry-run] [--fotos=/ruta/images/pc/productos]` importa los productos del extranet antiguo. Es repetible y solo lee la base antigua, pero reemplaza lo editado aquí.
 
 ## Instalación local
 
