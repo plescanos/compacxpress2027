@@ -114,6 +114,51 @@ class ClienteResourceTest extends TestCase
             ->assertHasNoFormErrors(['codigo']);
     }
 
+    public function test_code_is_proposed_from_name_and_type_until_edited_by_hand(): void
+    {
+        Cliente::factory()->create(['codigo' => 'CLIM-001']);
+
+        Livewire::test(CreateCliente::class)
+            ->set('data.nombre_comercial', 'Inés Martínez')
+            ->assertFormSet(['codigo' => 'CLIM-002'])
+            ->set('data.acceso.tipo_cliente', ClientType::Franquiciado->value)
+            ->assertFormSet(['codigo' => 'FRIM-001'])
+            ->set('data.codigo', 'ESPECIAL-7')
+            ->set('data.nombre_comercial', 'Otro Nombre')
+            ->assertFormSet(['codigo' => 'ESPECIAL-7']);
+    }
+
+    public function test_code_does_not_change_by_itself_when_editing(): void
+    {
+        $cliente = Cliente::factory()->create(['codigo' => 'CLIM-001']);
+
+        Livewire::test(EditCliente::class, ['record' => $cliente->getRouteKey()])
+            ->set('data.nombre_comercial', 'Otro Nombre')
+            ->set('data.acceso.tipo_cliente', ClientType::Hotelero->value)
+            ->assertFormSet(['codigo' => 'CLIM-001']);
+    }
+
+    public function test_initials_ignore_accents_and_connecting_words(): void
+    {
+        $this->assertSame('HOOS-001', CodigoCliente::proponer('Óptica de la Sierra', ClientType::Hotelero));
+        $this->assertSame('CLAN-001', CodigoCliente::proponer('Andino 24', null));
+        $this->assertNull(CodigoCliente::proponer(' ', ClientType::Hotelero));
+    }
+
+    public function test_each_type_has_its_own_prefix(): void
+    {
+        $prefijos = [];
+        foreach (ClientType::cases() as $tipo) {
+            $prefijos[$tipo->value] = $tipo->prefijoCodigo();
+        }
+
+        $this->assertSame($prefijos, array_unique($prefijos));
+        $this->assertSame([
+            'hotelero' => 'HO', 'mayorista' => 'MA', 'franquiciado' => 'FR', 'distribuidor' => 'DI',
+            'industrial' => 'IN', 'comercial' => 'CL', 'corporativo' => 'CO', 'interno' => 'CI',
+        ], array_intersect_key($prefijos, array_flip(['hotelero', 'mayorista', 'franquiciado', 'distribuidor', 'industrial', 'comercial', 'corporativo', 'interno'])));
+    }
+
     public function test_code_needs_a_hyphen_between_letters_and_number(): void
     {
         Livewire::test(CreateCliente::class)
@@ -142,17 +187,18 @@ class ClienteResourceTest extends TestCase
             ->assertSee('Le sugiero CLIM-002.');
     }
 
-    public function test_suggested_code_skips_used_numbers(): void
+    public function test_suggested_code_follows_the_last_one_of_its_series(): void
     {
         foreach (['CLIM-001', 'clim002', 'CLIM-009', 'CLIM-010'] as $codigo) {
             Cliente::factory()->create(['codigo' => $codigo]);
         }
 
-        $this->assertSame('CLIM-003', CodigoCliente::siguienteLibre('CLIM-001'));
-        $this->assertSame('CLIM-011', CodigoCliente::siguienteLibre('clim-009'));
-        $this->assertSame('CLAB-001', CodigoCliente::siguienteLibre('CLAB'));
-        $this->assertNull(CodigoCliente::siguienteLibre('123'));
-        $this->assertSame('CL-1000', CodigoCliente::siguienteLibre('CL-999'));
+        $this->assertSame('CLIM-011', CodigoCliente::siguiente('clim-001'));
+        $this->assertSame('CLAB-001', CodigoCliente::siguiente('CLAB'));
+        $this->assertNull(CodigoCliente::siguiente('123'));
+
+        Cliente::factory()->create(['codigo' => 'CL-999']);
+        $this->assertSame('CL-1000', CodigoCliente::siguiente('CL-999'));
     }
 
     public function test_imported_client_with_bad_ruc_and_repeated_code_can_still_be_edited(): void

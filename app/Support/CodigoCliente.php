@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Enums\ClientType;
 use App\Models\Cliente;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
@@ -47,28 +48,49 @@ final class CodigoCliente
     }
 
     /**
-     * Siguiente código libre de la misma serie: CLIM-001 → CLIM-002, o CLIM → CLIM-001.
+     * Código propuesto para un cliente nuevo: letras del tipo (CL si aún no se elige), iniciales del nombre
+     * y el número que sigue. Irene Montenegro → CLIM-001. Es null mientras no haya nombre.
+     */
+    public static function proponer(?string $nombre, ?ClientType $tipo): ?string
+    {
+        $iniciales = self::iniciales($nombre);
+
+        return $iniciales === null ? null : self::siguiente(($tipo?->prefijoCodigo() ?? 'CL').$iniciales);
+    }
+
+    /**
+     * Código que sigue al último de la misma serie: CLIM-001 → CLIM-002, o CLIM → CLIM-001 si no hay ninguno.
      * Es null si el texto no empieza por letras o no se entiende como código.
      */
-    public static function siguienteLibre(?string $codigo): ?string
+    public static function siguiente(?string $codigo): ?string
     {
         if (! preg_match('/^(\p{L}+)-?(\d{1,9})?$/u', (string) self::formatear($codigo), $partes)) {
             return null;
         }
 
         $letras = $partes[1];
-        $digitos = $partes[2] ?? '000';
-        $usados = Cliente::query()
+        $ultimo = Cliente::query()
             ->whereLike('codigo', $letras.'%')
             ->pluck('codigo')
-            ->mapWithKeys(fn (string $usado): array => [self::formatear($usado) => true]);
+            ->map(fn (string $usado): int => preg_match('/^'.$letras.'-(\d{1,9})$/u', (string) self::formatear($usado), $numero) ? (int) $numero[1] : 0)
+            ->max() ?? 0;
 
-        $numero = (int) $digitos;
+        return $letras.'-'.str_pad((string) ($ultimo + 1), strlen($partes[2] ?? '000'), '0', STR_PAD_LEFT);
+    }
 
-        do {
-            $sugerido = $letras.'-'.str_pad((string) ++$numero, strlen($digitos), '0', STR_PAD_LEFT);
-        } while ($usados->has($sugerido));
+    /** Iniciales de las dos primeras palabras, sin contar "de", "la", "y"...; con una sola palabra, sus dos primeras letras. */
+    private static function iniciales(?string $nombre): ?string
+    {
+        $palabras = Str::of(Str::ascii((string) $nombre))
+            ->lower()
+            ->matchAll('/[a-z]+/')
+            ->reject(fn (string $palabra): bool => in_array($palabra, ['de', 'del', 'el', 'la', 'las', 'los', 'y', 'e'], true))
+            ->values();
 
-        return $sugerido;
+        return match ($palabras->count()) {
+            0 => null,
+            1 => Str::upper(substr($palabras[0], 0, 2)),
+            default => Str::upper($palabras[0][0].$palabras[1][0]),
+        };
     }
 }

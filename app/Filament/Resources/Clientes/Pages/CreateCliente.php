@@ -16,6 +16,9 @@ class CreateCliente extends CreateRecord
 {
     protected static string $resource = ClienteResource::class;
 
+    /** Último código que propuso el formulario: mientras siga puesto, se actualiza con el nombre y el tipo. */
+    public ?string $codigoPropuesto = null;
+
     /** Crea el usuario del portal; su registro de cliente nace con él (User::booted) y aquí se completa. */
     protected function handleRecordCreation(array $data): Model
     {

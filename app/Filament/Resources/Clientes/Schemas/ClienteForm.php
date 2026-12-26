@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Clientes\Schemas;
 use App\Enums\ClientType;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
+use App\Filament\Resources\Clientes\Pages\CreateCliente;
 use App\Models\Cliente;
 use App\Models\User;
 use App\Support\Ciudad;
@@ -17,6 +18,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\FontWeight;
@@ -39,6 +41,8 @@ class ClienteForm
                         TextInput::make('nombre_comercial')
                             ->label('Nombre comercial')
                             ->required()
+                            ->live(debounce: 500)
+                            ->afterStateUpdated(fn (Get $get, Set $set, HasSchemas $livewire) => self::proponerCodigo($get, $set, $livewire))
                             ->maxLength(255)
                             ->columnSpanFull(),
                         TextInput::make('codigo')
@@ -56,17 +60,19 @@ class ClienteForm
                             })
                             ->hintAction(
                                 Action::make('usarCodigoSugerido')
-                                    ->label(fn (Get $get): string => 'Usar '.CodigoCliente::siguienteLibre($get('codigo')))
+                                    ->label(fn (Get $get): string => 'Usar '.self::codigoSugerido($get))
                                     ->visible(fn (Get $get, ?Cliente $record, string $operation): bool => $operation !== 'view'
-                                        && self::errorDelCodigo($get('codigo'), $record) !== null
-                                        && CodigoCliente::siguienteLibre($get('codigo')) !== null)
-                                    ->action(function (TextInput $component, ?Cliente $record, HasSchemas $livewire): void {
-                                        $sugerido = CodigoCliente::siguienteLibre($component->getState());
+                                        && (blank($get('codigo')) || self::errorDelCodigo($get('codigo'), $record) !== null)
+                                        && self::codigoSugerido($get) !== null)
+                                    ->action(function (Get $get, TextInput $component, ?Cliente $record, HasSchemas $livewire): void {
+                                        $sugerido = self::codigoSugerido($get);
                                         $component->state($sugerido);
                                         self::avisarCodigo($component, $sugerido, $record, $livewire);
                                     }),
                             )
-                            ->helperText('Letras, guion y número, sin repetir. Ej.: CLIM-001.'),
+                            ->helperText(fn (string $operation): string => $operation === 'create'
+                                ? 'Se propone solo, con el tipo de cliente y las iniciales del nombre. Puede cambiarlo: letras, guion y número, sin repetir.'
+                                : 'Letras, guion y número, sin repetir. No cambia solo aunque cambie el nombre o el tipo.'),
                         TextInput::make('ruc')
                             ->label('RUC')
                             ->maxLength(45)
@@ -75,7 +81,9 @@ class ClienteForm
                             ->label('Tipo de cliente')
                             ->options(ClientType::class)
                             ->native(false)
-                            ->required(),
+                            ->required()
+                            ->live()
+                            ->afterStateUpdated(fn (Get $get, Set $set, HasSchemas $livewire) => self::proponerCodigo($get, $set, $livewire)),
                         Select::make('asesor_id')
                             ->label('Asesor')
                             ->options(fn (?Cliente $record): array => self::asesores($record))
@@ -237,6 +245,31 @@ class ClienteForm
         };
     }
 
+    /** Al crear, llena el código a partir del nombre y el tipo, sin pisar uno escrito a mano. */
+    private static function proponerCodigo(Get $get, Set $set, HasSchemas $livewire): void
+    {
+        if (! $livewire instanceof CreateCliente || (filled($get('codigo')) && $get('codigo') !== $livewire->codigoPropuesto)) {
+            return;
+        }
+
+        $livewire->codigoPropuesto = self::codigoPorNombre($get);
+        $set('codigo', $livewire->codigoPropuesto);
+        $livewire->resetErrorBag('data.codigo');
+    }
+
+    private static function codigoPorNombre(Get $get): ?string
+    {
+        $tipo = $get('acceso.tipo_cliente');
+
+        return CodigoCliente::proponer($get('nombre_comercial'), is_string($tipo) ? ClientType::tryFrom($tipo) : $tipo);
+    }
+
+    /** El siguiente de la serie escrita o, si el campo está vacío, el que sale del nombre y el tipo. */
+    private static function codigoSugerido(Get $get): ?string
+    {
+        return blank($get('codigo')) ? self::codigoPorNombre($get) : CodigoCliente::siguiente($get('codigo'));
+    }
+
     private static function errorDelCodigo(?string $codigo, ?Cliente $record): ?string
     {
         if (blank($codigo) || self::codigoSinCambios($codigo, $record)) {
@@ -256,7 +289,7 @@ class ClienteForm
             return null;
         }
 
-        $sugerido = CodigoCliente::siguienteLibre($codigo);
+        $sugerido = CodigoCliente::siguiente($codigo);
 
         return $sugerido === null ? $error : "{$error} Le sugiero {$sugerido}.";
     }
