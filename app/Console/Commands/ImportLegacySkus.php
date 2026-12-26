@@ -63,7 +63,7 @@ class ImportLegacySkus extends Command
             $contenido = $precioPor === PrecioPor::Unidad ? null : $this->positivo($presentacion?->volumen_total);
 
             if ($peso === null) {
-                $peso = PesoSku::proponer($row->nombre_sku, $presentacion?->subcategoria, $precioPor, $contenido);
+                $peso = PesoSku::proponer($presentacion?->subcategoria, $precioPor, $contenido);
                 $stats['peso_calculado'] += $peso === null ? 0 : 1;
             }
 

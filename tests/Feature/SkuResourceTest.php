@@ -200,10 +200,8 @@ class SkuResourceTest extends TestCase
             ->set('data.presentacion', 'Caneca 20 L')
             ->assertFormSet(['peso_kg' => 20.0])
             ->set('data.nombre', 'Alcohol antiséptico')
-            ->assertFormSet(['peso_kg' => null])
-            ->assertSee('Escriba el peso: es alcohol')
+            ->assertFormSet(['peso_kg' => 20.0])
             ->set('data.peso_kg', 16.2)
-            ->assertDontSee('Escriba el peso: es alcohol')
             ->set('data.presentacion', 'Galón')
             ->assertFormSet(['peso_kg' => 16.2]);
     }
@@ -222,7 +220,7 @@ class SkuResourceTest extends TestCase
     #[DataProvider('presentaciones')]
     public function test_reads_the_weight_from_the_presentation(string $presentacion, ?float $peso): void
     {
-        $this->assertSame($peso, PesoSku::proponer('Jabón', $presentacion));
+        $this->assertSame($peso, PesoSku::proponer($presentacion));
     }
 
     /** @return array<string, array{0: string, 1: ?float}> */

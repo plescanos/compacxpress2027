@@ -58,8 +58,6 @@ class SkuForm
                         TextInput::make('nombre')
                             ->label('Nombre')
                             ->required()
-                            ->live(debounce: 500)
-                            ->afterStateUpdated(fn (Get $get, Set $set, HasSchemas $livewire) => self::proponerPeso($get, $set, $livewire))
                             ->maxLength(255)
                             ->columnSpanFull(),
                         TextInput::make('codigo')
@@ -246,7 +244,7 @@ class SkuForm
                             ->required(fn (string $operation): bool => $operation === 'create')
                             ->live(debounce: 500)
                             ->visible(fn (Get $get): bool => ! self::esKit($get))
-                            ->helperText('En kilos. De aquí sale el flete. Se propone solo con 1 litro = 1 kilo, menos en el alcohol; puede cambiarlo.'),
+                            ->helperText('En kilos. De aquí sale el flete. Se propone solo con 1 litro = 1 kilo; puede cambiarlo.'),
                         TextInput::make('pvp_base')
                             ->label('PVP base (opcional)')
                             ->numeric()
@@ -260,7 +258,7 @@ class SkuForm
                             ->description(fn (Get $get): string => 'Sin el peso, el sistema no podrá sumar el flete. '.(($peso = self::pesoPropuesto($get)) === null
                                 ? 'Escríbalo arriba, en kilos.'
                                 : 'Por su contenido serían '.SkusTable::numero($peso).' kg (1 litro = 1 kilo). Si es correcto, úselo; si no, escríbalo arriba.'))
-                            ->visible(fn (Get $get, string $operation): bool => $operation === 'edit' && self::faltaPeso($get) && ! self::faltaPorAlcohol($get))
+                            ->visible(fn (Get $get, string $operation): bool => $operation === 'edit' && self::faltaPeso($get))
                             ->actions([
                                 Action::make('usarPesoPropuesto')
                                     ->label(fn (Get $get): string => 'Usar '.SkusTable::numero((float) self::pesoPropuesto($get)).' kg')
@@ -268,10 +266,6 @@ class SkuForm
                                     ->visible(fn (Get $get): bool => self::pesoPropuesto($get) !== null)
                                     ->action(fn (Get $get, Set $set) => $set('peso_kg', self::pesoPropuesto($get))),
                             ]),
-                        Aviso::make('Escriba el peso: es alcohol')
-                            ->key('avisoAlcohol')
-                            ->description('El alcohol no pesa 1 kilo por litro, así que el sistema no puede calcularlo. Pregunte el peso a la fábrica y escríbalo arriba, en kilos.')
-                            ->visible(fn (Get $get, string $operation): bool => $operation !== 'view' && self::faltaPeso($get) && self::faltaPorAlcohol($get)),
                         Aviso::make('Este precio también cambia el de otros kits')
                             ->key('avisoKits')
                             ->description(fn (?Sku $record): string => 'Al guardar, cambia solo el precio de: '.self::nombres(self::kitsQueSuman($record)).'. Los kits con precio propio no cambian.')
@@ -310,21 +304,15 @@ class SkuForm
         return PesoSku::proponer(...self::datosDelPeso($get));
     }
 
-    private static function faltaPorAlcohol(Get $get): bool
-    {
-        return PesoSku::faltaPorAlcohol(...self::datosDelPeso($get));
-    }
-
     private static function faltaPeso(Get $get): bool
     {
         return ! self::esKit($get) && blank($get('peso_kg'));
     }
 
-    /** @return array{0: ?string, 1: ?string, 2: PrecioPor, 3: ?float} */
+    /** @return array{0: ?string, 1: PrecioPor, 2: ?float} */
     private static function datosDelPeso(Get $get): array
     {
         return [
-            $get('nombre'),
             $get('presentacion'),
             self::enum(PrecioPor::class, $get('precio_por')) ?? PrecioPor::Unidad,
             is_numeric($get('contenido')) ? (float) $get('contenido') : null,
