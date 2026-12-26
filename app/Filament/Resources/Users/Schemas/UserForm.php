@@ -73,6 +73,7 @@ class UserForm
                             ->label('Tipo de cliente')
                             ->options(ClientType::class)
                             ->native(false)
+                            ->required()
                             ->visible(fn (Get $get): bool => in_array($get('tipo_usuario'), [UserType::Cliente, UserType::Cliente->value], true)),
                         Select::make('roles')
                             ->label('Roles')

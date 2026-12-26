@@ -31,6 +31,7 @@ class UsersTable
                 TextColumn::make('tipo_cliente')
                     ->label('Tipo de cliente')
                     ->badge()
+                    ->placeholder('—')
                     ->toggleable(),
                 TextColumn::make('ciudad')
                     ->label('Ciudad')
