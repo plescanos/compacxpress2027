@@ -9,7 +9,7 @@ Nueva versión del extranet de Compac, reescrita en **Laravel 13 + Filament 5** 
 | 1 | Acceso: usuarios, roles, paneles, importación de usuarios antiguos | Listo para revisión |
 | 2 | Gestión de roles y permisos | Listo para revisión |
 | 3 | Clientes y portada del portal | Listo para revisión |
-| 4 | SKU: productos y kits | Listo para revisión |
+| 4 | SKU | Listo para revisión |
 | 5 | Órdenes de compra (aprobación → producción → facturación → despacho) | Pendiente |
 | 6 | Precios y listas de precios | Pendiente (se define después) |
 
@@ -47,10 +47,9 @@ La portada de `/portal` muestra los accesos del cliente. Se definen en `App\Fila
 
 ## SKU
 
-Un SKU es lo que se vende: un producto o un kit de varios. Se administran en `/admin/skus`: `productos.ver` permite consultarlos y `productos.gestionar`, crearlos y editarlos. No se borran, se desactivan.
+Un SKU es lo que se vende, sea un solo producto o varios juntos: no hay tipos, y lo que trae se escribe en su descripción. Se administran en `/admin/skus`: `productos.ver` permite consultarlos y `productos.gestionar`, crearlos y editarlos. No se borran, se desactivan.
 
-- El precio y el peso se leen con `Sku::precio()`, `precioConIva()` y `peso()`, no de las columnas: un kit los calcula desde sus componentes y, si el precio es por kilo o litro, se multiplica por el contenido del envase.
-- Cada kit usa la suma de sus componentes o un precio propio (`skus.precio_kit`). Un kit no puede contener otro kit.
+- El precio y el peso se leen con `Sku::precio()`, `precioConIva()` y `peso()`, no de las columnas: si el precio es por kilo o litro, se multiplica por el contenido del envase.
 - El peso va en kilos. `App\Support\PesoSku` lo propone desde el contenido o la presentación con la regla de la fábrica (1 litro = 1 kilo, 1 galón = 3.785 kg), igual para todos los líquidos. Un peso ya escrito o importado no se cambia.
 - El IVA se guarda como `general` o `cero`. El porcentaje general está en `config/skus.php` (`IVA_GENERAL` en `.env`).
 - Categorías y presentaciones tienen tabla, porque llevan orden, color o contenido, y se editan en `/admin/categorias` y `/admin/presentaciones`. El SKU guarda su slug (`cuidado_corporal`), que no cambia aunque se les cambie el nombre, y solo se borran si ningún SKU las usa. Marca y grupo son texto. El formulario sugiere las que hay y permite agregar otras.

@@ -3,10 +3,8 @@
 namespace App\Models;
 
 use App\Enums\EstadoSku;
-use App\Enums\PrecioKit;
 use App\Enums\PrecioPor;
 use App\Enums\TarifaIva;
-use App\Enums\TipoSku;
 use App\Support\Catalogo;
 use Database\Factories\SkuFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -16,31 +14,28 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
- * Lo que se vende: un producto o un kit de varios.
+ * Lo que se vende, sea un solo producto o varios juntos.
  *
  * El precio y el peso se leen siempre con precio(), precioConIva() y peso(), nunca de las columnas:
- * en un kit salen de sus componentes y, si el precio es por kilo o litro, dependen del contenido.
+ * si el precio es por kilo o litro, depende del contenido.
  *
  * @property string $codigo
  * @property string $nombre
- * @property TipoSku $tipo
  * @property EstadoSku $estado
  * @property ?string $precio_base
  * @property PrecioPor $precio_por
  * @property ?string $contenido
- * @property ?PrecioKit $precio_kit
  * @property TarifaIva $iva
  * @property ?string $peso_kg
  * @property ?string $foto
  */
 #[Fillable([
-    'codigo', 'nombre', 'descripcion', 'tipo', 'estado', 'categoria', 'presentacion', 'marca', 'grupo',
-    'precio_base', 'precio_por', 'contenido', 'precio_kit', 'iva', 'pvp_base', 'peso_kg', 'foto', 'legacy_id',
+    'codigo', 'nombre', 'descripcion', 'estado', 'categoria', 'presentacion', 'marca', 'grupo',
+    'precio_base', 'precio_por', 'contenido', 'iva', 'pvp_base', 'peso_kg', 'foto', 'legacy_id',
 ])]
 class Sku extends Model
 {
@@ -53,7 +48,6 @@ class Sku extends Model
     protected $table = 'skus';
 
     protected $attributes = [
-        'tipo' => 'simple',
         'estado' => 'activo',
         'precio_por' => 'unidad',
         'iva' => 'general',
@@ -62,10 +56,8 @@ class Sku extends Model
     protected function casts(): array
     {
         return [
-            'tipo' => TipoSku::class,
             'estado' => EstadoSku::class,
             'precio_por' => PrecioPor::class,
-            'precio_kit' => PrecioKit::class,
             'iva' => TarifaIva::class,
             'precio_base' => 'decimal:3',
             'contenido' => 'decimal:3',
@@ -76,18 +68,7 @@ class Sku extends Model
 
     protected static function booted(): void
     {
-        // Deja vacío lo que no corresponde al tipo, para que no quede un dato viejo que confunda.
         static::saving(function (Sku $sku): void {
-            if ($sku->esKit()) {
-                $sku->precio_kit ??= PrecioKit::Suma;
-                $sku->precio_por = PrecioPor::Unidad;
-                $sku->peso_kg = null;
-            } else {
-                $sku->precio_kit = null;
-            }
-            if ($sku->sumaComponentes()) {
-                $sku->precio_base = null;
-            }
             if ($sku->precio_por === PrecioPor::Unidad) {
                 $sku->contenido = null;
             }
@@ -95,12 +76,6 @@ class Sku extends Model
                 if ($sku->isDirty($columna)) {
                     $sku->{$columna} = Catalogo::registrar($columna, $sku->{$columna});
                 }
-            }
-        });
-
-        static::saved(function (Sku $sku): void {
-            if (! $sku->esKit()) {
-                $sku->componentes()->delete();
             }
         });
 
@@ -163,39 +138,14 @@ class Sku extends Model
         return $query->whereHas('etiquetas', fn (Builder $etiquetas): Builder => $etiquetas->where('slug', Catalogo::slug($etiqueta)));
     }
 
-    /** SKU que contiene el kit, con su cantidad. */
-    public function componentes(): HasMany
-    {
-        return $this->hasMany(SkuComponente::class, 'kit_id');
-    }
-
-    /** Kits que contienen este SKU. */
-    public function kits(): BelongsToMany
-    {
-        return $this->belongsToMany(self::class, 'sku_componentes', 'componente_id', 'kit_id')->withPivot('cantidad');
-    }
-
     public function scopeActivos(Builder $query): Builder
     {
         return $query->where('estado', EstadoSku::Activo);
     }
 
-    public function esKit(): bool
-    {
-        return $this->tipo === TipoSku::Kit;
-    }
-
-    public function sumaComponentes(): bool
-    {
-        return $this->esKit() && $this->precio_kit !== PrecioKit::Propio;
-    }
-
     /** Precio de una unidad del SKU, sin IVA. Null si falta un dato para calcularlo. */
     public function precio(): ?float
     {
-        if ($this->sumaComponentes()) {
-            return $this->sumar(fn (Sku $sku): ?float => $sku->precio());
-        }
         if ($this->precio_base === null) {
             return null;
         }
@@ -206,53 +156,16 @@ class Sku extends Model
         return $this->contenido === null ? null : round((float) $this->precio_base * (float) $this->contenido, 3);
     }
 
-    /** En un kit que suma, cada componente aporta con su propia tarifa de IVA. */
     public function precioConIva(): ?float
     {
-        if ($this->sumaComponentes()) {
-            return $this->sumar(fn (Sku $sku): ?float => $sku->precioConIva());
-        }
-
         $precio = $this->precio();
 
         return $precio === null ? null : round($precio * (1 + $this->iva->porcentaje() / 100), 3);
     }
 
-    /** Kilos de una unidad del SKU, para calcular el flete. Null si falta el peso de algo. */
+    /** Kilos de una unidad del SKU, para calcular el flete. Null si no se conoce. */
     public function peso(): ?float
     {
-        if ($this->esKit()) {
-            return $this->sumar(fn (Sku $sku): ?float => $sku->peso());
-        }
-
         return $this->peso_kg === null ? null : (float) $this->peso_kg;
-    }
-
-    /** Lo que costarían los componentes por separado, sin IVA. */
-    public function precioPorSeparado(): ?float
-    {
-        return $this->sumar(fn (Sku $sku): ?float => $sku->precio());
-    }
-
-    /** @param  callable(Sku): ?float  $valor */
-    private function sumar(callable $valor): ?float
-    {
-        if ($this->componentes->isEmpty()) {
-            return null;
-        }
-
-        $total = 0.0;
-
-        foreach ($this->componentes as $linea) {
-            $unitario = $linea->componente === null ? null : $valor($linea->componente);
-
-            if ($unitario === null) {
-                return null;
-            }
-
-            $total += $unitario * $linea->cantidad;
-        }
-
-        return round($total, 3);
     }
 }

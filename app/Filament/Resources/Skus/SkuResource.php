@@ -45,7 +45,7 @@ class SkuResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with(['componentes.componente', 'datosCategoria', 'datosPresentacion', 'etiquetas']);
+        return parent::getEloquentQuery()->with(['datosCategoria', 'datosPresentacion', 'etiquetas']);
     }
 
     /** @return list<string> */

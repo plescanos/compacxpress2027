@@ -3,7 +3,6 @@
 namespace App\Filament\Resources\Skus\Tables;
 
 use App\Enums\EstadoSku;
-use App\Enums\TipoSku;
 use App\Models\Etiqueta;
 use App\Models\Sku;
 use App\Support\Catalogo;
@@ -40,9 +39,6 @@ class SkusTable
                     ->searchable(['nombre'])
                     ->sortable()
                     ->wrap(),
-                TextColumn::make('tipo')
-                    ->label('Tipo')
-                    ->badge(),
                 TextColumn::make('datosCategoria.nombre')
                     ->label('Categoría')
                     ->badge()
@@ -85,9 +81,6 @@ class SkusTable
                 SelectFilter::make('estado')
                     ->label('Estado')
                     ->options(EstadoSku::class),
-                SelectFilter::make('tipo')
-                    ->label('Tipo')
-                    ->options(TipoSku::class),
                 SelectFilter::make('categoria')
                     ->label('Categoría')
                     ->options(fn (): array => Catalogo::opciones('categoria')),
@@ -106,7 +99,7 @@ class SkusTable
                         : $query->whereHas('etiquetas', fn (Builder $etiquetas): Builder => $etiquetas->whereIn('slug', $data['values']))),
                 Filter::make('sin_peso')
                     ->label('Solo los que no tienen peso')
-                    ->query(fn (Builder $query): Builder => $query->where('tipo', TipoSku::Simple)->whereNull('peso_kg')),
+                    ->query(fn (Builder $query): Builder => $query->whereNull('peso_kg')),
             ])
             ->recordActions([
                 ViewAction::make()
@@ -115,7 +108,7 @@ class SkusTable
             ])
             ->emptyStateIcon(Heroicon::OutlinedCube)
             ->emptyStateHeading('Todavía no hay SKU')
-            ->emptyStateDescription('Empiece por los productos. Los kits se arman después, eligiendo productos ya creados.');
+            ->emptyStateDescription('Cree el primero con el botón de arriba, o pida a IT que los cargue desde un archivo.');
     }
 
     /** $12.50, o con el tercer decimal solo si lo tiene. */

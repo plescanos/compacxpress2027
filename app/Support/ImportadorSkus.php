@@ -150,7 +150,7 @@ final class ImportadorSkus
         $nuevo = ! $sku->exists;
         $sku->fill($datos);
 
-        if (! $sku->esKit() && $sku->peso_kg === null) {
+        if ($sku->peso_kg === null) {
             $sku->peso_kg = PesoSku::proponer($sku->presentacion, $sku->precio_por, $sku->contenido === null ? null : (float) $sku->contenido)
                 ?? PesoSku::desdeTexto($sku->nombre);
             $this->totales[$sku->peso_kg === null ? 'sin_peso' : 'peso_calculado']++;

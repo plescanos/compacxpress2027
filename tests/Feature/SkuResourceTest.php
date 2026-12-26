@@ -3,10 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\EstadoSku;
-use App\Enums\PrecioKit;
 use App\Enums\PrecioPor;
-use App\Enums\TarifaIva;
-use App\Enums\TipoSku;
 use App\Filament\Resources\Skus\Pages\CreateSku;
 use App\Filament\Resources\Skus\Pages\EditSku;
 use App\Filament\Resources\Skus\Pages\ListSkus;
@@ -18,9 +15,9 @@ use App\Support\PesoSku;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\Repeater;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -64,7 +61,6 @@ class SkuResourceTest extends TestCase
 
         $sku = Sku::sole();
         $this->assertSame('DS-01', $sku->codigo);
-        $this->assertSame(TipoSku::Simple, $sku->tipo);
         $this->assertSame(EstadoSku::Activo, $sku->estado);
         $this->assertSame('12.345', $sku->precio_base);
         Storage::disk(Sku::DISCO_FOTOS)->assertExists($sku->foto);
@@ -89,58 +85,6 @@ class SkuResourceTest extends TestCase
         $this->assertSame(34.5, Sku::sole()->precioConIva());
     }
 
-    public function test_creates_a_kit_that_adds_up_its_components(): void
-    {
-        $undoRepeaterFake = Repeater::fake();
-        $gravado = Sku::factory()->create(['precio_base' => 10, 'peso_kg' => 2]);
-        $sinIva = Sku::factory()->create(['precio_base' => 5, 'peso_kg' => 0.5, 'iva' => TarifaIva::Cero]);
-
-        Livewire::test(CreateSku::class)
-            ->fillForm([
-                'tipo' => TipoSku::Kit->value,
-                'nombre' => 'Kit de limpieza',
-                'codigo' => 'KIT-01',
-                'categoria' => 'Kits',
-                'precio_kit' => PrecioKit::Suma->value,
-                'componentes' => [
-                    ['componente_id' => $gravado->id, 'cantidad' => 2],
-                    ['componente_id' => $sinIva->id, 'cantidad' => 1],
-                ],
-            ])
-            ->assertSee('Precio de venta: $25.00 sin IVA, $28.00 con IVA')
-            ->assertSee('Peso del kit: 4.5 kg')
-            ->call('create')
-            ->assertHasNoFormErrors();
-        $undoRepeaterFake();
-
-        $kit = Sku::where('codigo', 'KIT-01')->sole();
-        $this->assertSame(25.0, $kit->precio());
-        $this->assertSame(28.0, $kit->precioConIva());
-        $this->assertSame(4.5, $kit->peso());
-
-        $gravado->update(['precio_base' => 11]);
-        $this->assertSame(27.0, $kit->fresh()->precio());
-    }
-
-    public function test_kit_with_its_own_price_does_not_follow_its_components(): void
-    {
-        $sku = Sku::factory()->create(['precio_base' => 10]);
-        $kit = Sku::factory()->kit([[$sku, 3]], precioPropio: 25)->create();
-
-        $sku->update(['precio_base' => 50]);
-
-        $this->assertSame(25.0, $kit->fresh()->precio());
-        $this->assertSame(150.0, $kit->fresh()->precioPorSeparado());
-    }
-
-    public function test_a_kit_needs_components(): void
-    {
-        Livewire::test(CreateSku::class)
-            ->fillForm(['tipo' => TipoSku::Kit->value, 'nombre' => 'Vacío', 'codigo' => 'K', 'categoria' => 'Kits', 'componentes' => []])
-            ->call('create')
-            ->assertHasFormErrors(['componentes']);
-    }
-
     public function test_repeated_code_is_reported_while_typing(): void
     {
         Sku::factory()->create(['codigo' => 'AB-1', 'nombre' => 'Cloro']);
@@ -162,20 +106,6 @@ class SkuResourceTest extends TestCase
             ->callAction(TestAction::make('mantenerCodigoSku')->schemaComponent('avisoCodigoSku'))
             ->assertFormSet(['codigo' => 'AB-1'])
             ->assertDontSee('Está cambiando el código');
-    }
-
-    public function test_warns_about_the_kits_affected_by_a_change(): void
-    {
-        $sku = Sku::factory()->create();
-        Sku::factory()->kit([[$sku, 1]])->create(['nombre' => 'Kit que suma']);
-
-        Livewire::test(EditSku::class, ['record' => $sku->getRouteKey()])
-            ->assertDontSee('Kit que suma')
-            ->set('data.precio_base', 99)
-            ->assertSee('Este precio también cambia el de otros kits')
-            ->assertSee('Kit que suma')
-            ->set('data.estado', EstadoSku::Inactivo->value)
-            ->assertSee('Este SKU es parte de un kit activo');
     }
 
     public function test_imported_sku_without_weight_can_be_edited_with_a_warning(): void
@@ -233,14 +163,28 @@ class SkuResourceTest extends TestCase
         ])->mapWithKeys(fn (?float $peso, string $texto): array => ["\"{$texto}\"" => [$texto, $peso]])->all();
     }
 
-    public function test_turning_a_kit_into_a_product_drops_its_components(): void
+    public function test_migration_turns_kits_into_skus_with_their_own_price_and_weight(): void
     {
-        $kit = Sku::factory()->kit([[Sku::factory()->create(), 2]])->create();
+        $jabon = Sku::factory()->create(['codigo' => 'JB', 'nombre' => 'Jabón', 'precio_base' => 1.5, 'precio_por' => PrecioPor::Kilo, 'contenido' => 20, 'peso_kg' => 20]);
+        $cloro = Sku::factory()->create(['codigo' => 'CL', 'nombre' => 'Cloro', 'precio_base' => 5, 'peso_kg' => 0.5]);
+        $suma = Sku::factory()->create(['descripcion' => 'Para hoteles']);
+        $propio = Sku::factory()->create(['precio_base' => 25]);
+        $migracion = require database_path('migrations/2026_12_26_232000_drop_kits_from_skus_table.php');
+        $migracion->down();
+        DB::table('skus')->where('id', $suma->id)->update(['tipo' => 'kit', 'precio_kit' => 'suma', 'precio_base' => null, 'peso_kg' => null]);
+        DB::table('skus')->where('id', $propio->id)->update(['tipo' => 'kit', 'precio_kit' => 'propio', 'peso_kg' => null]);
+        DB::table('sku_componentes')->insert([
+            ['kit_id' => $suma->id, 'componente_id' => $jabon->id, 'cantidad' => 1],
+            ['kit_id' => $suma->id, 'componente_id' => $cloro->id, 'cantidad' => 2],
+            ['kit_id' => $propio->id, 'componente_id' => $cloro->id, 'cantidad' => 3],
+        ]);
 
-        $kit->update(['tipo' => TipoSku::Simple, 'precio_base' => 5, 'peso_kg' => 1]);
+        $migracion->up();
 
-        $this->assertSame(0, $kit->componentes()->count());
-        $this->assertNull($kit->fresh()->precio_kit);
+        $suma->refresh();
+        $this->assertSame([40.0, 21.0], [$suma->precio(), $suma->peso()]);
+        $this->assertSame("Para hoteles\nContiene: 1 × Jabón (JB), 2 × Cloro (CL).", $suma->descripcion);
+        $this->assertSame([25.0, 1.5], [$propio->refresh()->precio(), $propio->peso()]);
     }
 
     public function test_replacing_the_photo_deletes_the_old_file(): void

@@ -29,7 +29,7 @@ final class Access
         'roles.gestionar' => 'Crear, editar y asignar roles',
         'clientes.ver' => 'Ver clientes',
         'clientes.gestionar' => 'Crear, editar y desactivar clientes',
-        'productos.ver' => 'Ver SKU (productos y kits)',
+        'productos.ver' => 'Ver SKU',
         'productos.gestionar' => 'Crear, editar y desactivar SKU',
         // Se usarán en los próximos módulos:
         'oc.ver' => 'Ver órdenes de compra',
