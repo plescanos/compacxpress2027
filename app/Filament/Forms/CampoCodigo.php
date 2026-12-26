@@ -9,6 +9,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Contracts\HasSchemas;
+use Filament\Support\Enums\Size;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
@@ -17,8 +18,8 @@ use Illuminate\Support\Str;
  *
  * - Al crear se llena solo: los campos de los que depende llaman a CampoCodigo::proponer().
  * - Si el código ya existe, avisa al salir del campo y ofrece el siguiente con un botón.
- * - Si cambian el nombre o el tipo y el código ya no corresponde (al editar, o si se escribió a mano), no se cambia
- *   solo, porque puede estar en uso: se ofrece el nuevo con el botón.
+ * - Al editar, si cambian el nombre o el tipo, no se cambia solo, porque puede estar en uso: CampoCodigo::aviso()
+ *   pide elegir entre cambiarlo o mantenerlo, y ConfirmaCodigo lo pregunta si se guarda sin elegir.
  * - El que el registro ya traía se respeta, aunque esté repetido o no tenga guion: los datos importados
  *   pueden traerlos así y se debe poder corregir otro campo sin tener que arreglar ese primero.
  */
@@ -27,6 +28,8 @@ class CampoCodigo extends TextInput
     protected ?Closure $propuesta = null;
 
     protected ?Closure $propuestaGuardada = null;
+
+    protected ?Closure $motivo = null;
 
     protected string $ejemplo = '';
 
@@ -54,30 +57,86 @@ class CampoCodigo extends TextInput
             ->hintAction(
                 Action::make('usarCodigoSugerido')
                     ->label(fn (): string => 'Usar '.$this->sugerencia())
+                    ->button()
+                    ->size(Size::Small)
                     ->visible(fn (string $operation): bool => $operation !== 'view'
+                        && ! $this->esperaDecision()
                         && (blank($this->getState()) || $this->errorDelCodigo($this->getState()) !== null || $this->yaNoCorresponde())
                         && $this->sugerencia() !== null)
                     ->action(fn () => $this->usarSugerencia()),
             )
-            ->helperText(fn (string $operation): string => match (true) {
-                $operation === 'edit' && $this->yaNoCorresponde() => "Con los datos nuevos le corresponde {$this->sugerencia()}. No cambia solo: pulse \"Usar\" si quiere reemplazarlo.",
-                $operation === 'create' => $this->ayudaAlCrear,
-                default => 'Letras, guion y número, sin repetir. No cambia solo.',
-            });
+            ->helperText(fn (string $operation): string => $operation === 'create'
+                ? $this->ayudaAlCrear
+                : 'Letras, guion y número, sin repetir. No cambia solo.');
     }
 
     /**
      * @param  Closure(Get): ?string  $propuesta  código que corresponde a los datos del formulario
      * @param  Closure(Model): ?string  $guardada  código que corresponde a los datos ya guardados del registro
+     * @param  Closure(Get, Model): string  $motivo  qué dato cambió al editar
      */
-    public function propuesta(Closure $propuesta, Closure $guardada, string $ejemplo, string $ayudaAlCrear): static
+    public function propuesta(Closure $propuesta, Closure $guardada, Closure $motivo, string $ejemplo, string $ayudaAlCrear): static
     {
         $this->propuesta = $propuesta;
         $this->propuestaGuardada = $guardada;
+        $this->motivo = $motivo;
         $this->ejemplo = $ejemplo;
         $this->ayudaAlCrear = $ayudaAlCrear;
 
         return $this;
+    }
+
+    /** Aviso que pide decidir si el código cambia; va junto al campo, en el mismo formulario. */
+    public static function aviso(): Aviso
+    {
+        return Aviso::make(fn (HasSchemas $livewire): string => '¿Cambiar el código a '.self::de($livewire)?->sugerencia().'?')
+            ->key('avisoCodigo')
+            ->description(fn (HasSchemas $livewire): ?string => self::de($livewire)?->explicacion())
+            ->visible(fn (HasSchemas $livewire): bool => self::de($livewire)?->esperaDecision() ?? false)
+            ->actions([
+                Action::make('cambiarCodigo')
+                    ->label(fn (HasSchemas $livewire): string => 'Cambiar a '.self::de($livewire)?->sugerencia())
+                    ->button()
+                    ->action(fn (HasSchemas $livewire) => self::de($livewire)?->usarSugerencia()),
+                Action::make('mantenerCodigo')
+                    ->label(fn (HasSchemas $livewire): string => 'Mantener '.self::de($livewire)?->getState())
+                    ->button()
+                    ->color('gray')
+                    ->action(fn (HasSchemas $livewire) => self::de($livewire)?->mantener()),
+            ]);
+    }
+
+    /** El campo código del formulario de la página, si está visible. */
+    public static function de(HasSchemas $livewire): ?self
+    {
+        // Con ocultos: si no, buscarlo evaluaría la visibilidad del aviso, que a su vez busca este campo.
+        $campo = $livewire->getSchemaComponent('form.codigo', withHidden: true);
+
+        return $campo instanceof self && $campo->isVisible() ? $campo : null;
+    }
+
+    /** Al editar cambió el nombre o el tipo, el código guardado ya no corresponde y falta elegir qué hacer. */
+    public function esperaDecision(): bool
+    {
+        $livewire = $this->getLivewire();
+
+        return property_exists($livewire, 'codigoRechazado')
+            && $this->sinCambios($this->getState())
+            && $this->yaNoCorresponde()
+            && self::serie($this->propuestaActual()) !== $livewire->codigoRechazado;
+    }
+
+    public function explicacion(): string
+    {
+        $motivo = ($this->motivo)($this->makeGetUtility(), $this->getRecord());
+
+        return "{$motivo} El código actual es {$this->getState()} y ahora le corresponde {$this->sugerencia()}. "
+            .'Si el actual ya consta en facturas u otros documentos, conviene mantenerlo.';
+    }
+
+    public function mantener(): void
+    {
+        $this->getLivewire()->codigoRechazado = self::serie($this->propuestaActual());
     }
 
     /** Al crear, llena el código con la propuesta, sin pisar uno escrito a mano. */
@@ -107,7 +166,7 @@ class CampoCodigo extends TextInput
         }
     }
 
-    private function usarSugerencia(): void
+    public function usarSugerencia(): void
     {
         $sugerencia = $this->sugerencia();
         $livewire = $this->getLivewire();
@@ -121,7 +180,7 @@ class CampoCodigo extends TextInput
     }
 
     /** El que sale de los demás datos o, si el código escrito tiene un error, el siguiente de su serie. */
-    private function sugerencia(): ?string
+    public function sugerencia(): ?string
     {
         return blank($this->getState()) || $this->yaNoCorresponde()
             ? $this->propuestaActual()
@@ -145,13 +204,18 @@ class CampoCodigo extends TextInput
             return false;
         }
 
-        $serie = fn (?string $codigo): string => Str::before((string) Codigo::formatear($codigo), '-');
-        $actual = $serie($this->propuestaActual());
+        $actual = self::serie($this->propuestaActual());
         $record = $this->getRecord();
 
         return $actual !== ''
-            && $actual !== $serie($codigo)
-            && ($record === null || $actual !== $serie(($this->propuestaGuardada)($record)));
+            && $actual !== self::serie($codigo)
+            && ($record === null || $actual !== self::serie(($this->propuestaGuardada)($record)));
+    }
+
+    /** Letras del código, sin el número: CLFRJP-001 → CLFRJP. */
+    private static function serie(?string $codigo): string
+    {
+        return Str::before((string) Codigo::formatear($codigo), '-');
     }
 
     private function errorDelCodigo(?string $codigo): ?string

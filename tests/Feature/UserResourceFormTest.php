@@ -85,6 +85,20 @@ class UserResourceFormTest extends TestCase
         $this->assertSame('COAT-002', User::where('email', 'ana@ejemplo.com')->value('codigo'));
     }
 
+    public function test_changing_the_name_of_staff_asks_whether_to_change_the_code(): void
+    {
+        $ana = User::factory()->empresa()->create(['name' => 'Ana Torres', 'codigo' => 'COAT-001']);
+
+        Livewire::test(EditUser::class, ['record' => $ana->getRouteKey()])
+            ->set('data.name', 'Ana Vega')
+            ->assertSee(['¿Cambiar el código a COAV-001?', 'Cambió el nombre de Ana Torres a Ana Vega.'])
+            ->call('save')
+            ->assertActionMounted('decidirCodigo')
+            ->callMountedAction();
+
+        $this->assertSame(['Ana Vega', 'COAV-001'], [$ana->fresh()->name, $ana->fresh()->codigo]);
+    }
+
     public function test_staff_code_cannot_repeat_one_of_staff_or_clients(): void
     {
         User::factory()->empresa()->create(['name' => 'Ana Torres', 'codigo' => 'COAT-001']);

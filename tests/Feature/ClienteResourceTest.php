@@ -80,6 +80,7 @@ class ClienteResourceTest extends TestCase
         Livewire::test(EditCliente::class, ['record' => $cliente->getRouteKey()])
             ->assertFormSet(['nombre_comercial' => $cliente->nombre_comercial, 'acceso.email' => $cliente->user->email])
             ->fillForm(['nombre_comercial' => 'Nuevo nombre', 'acceso.status' => UserStatus::Inactivo->value])
+            ->callAction(TestAction::make('mantenerCodigo')->schemaComponent('avisoCodigo'))
             ->call('save')
             ->assertHasNoFormErrors();
 
@@ -138,34 +139,77 @@ class ClienteResourceTest extends TestCase
             ->assertFormSet(['codigo' => 'CLIM-001']);
     }
 
-    public function test_new_code_is_offered_when_type_changes_on_edit(): void
+    private function franquiciado(string $codigo = 'CLFRJP-001'): Cliente
     {
-        $cliente = Cliente::factory()->create(['codigo' => 'CLFRJP-001', 'nombre_comercial' => 'Juan Pérez']);
+        $cliente = Cliente::factory()->create(['codigo' => $codigo, 'nombre_comercial' => 'Juan Pérez']);
         $cliente->user->update(['tipo_cliente' => ClientType::Franquiciado]);
 
+        return $cliente;
+    }
+
+    public function test_changing_type_on_edit_asks_whether_to_change_the_code(): void
+    {
+        $cliente = $this->franquiciado();
+
         Livewire::test(EditCliente::class, ['record' => $cliente->getRouteKey()])
-            ->assertDontSee('Usar CL')
+            ->assertDontSee('¿Cambiar el código')
             ->set('data.acceso.tipo_cliente', ClientType::Hotelero->value)
             ->assertFormSet(['codigo' => 'CLFRJP-001'])
-            ->assertSee('Con los datos nuevos le corresponde CLHOJP-001.')
-            ->callAction(TestAction::make('usarCodigoSugerido')->schemaComponent('codigo'))
+            ->assertSee(['¿Cambiar el código a CLHOJP-001?', 'Cambió el tipo de cliente de Franquiciado a Hotelero.', 'Mantener CLFRJP-001'])
+            ->callAction(TestAction::make('cambiarCodigo')->schemaComponent('avisoCodigo'))
             ->assertFormSet(['codigo' => 'CLHOJP-001'])
-            ->assertDontSee('Usar CL')
+            ->assertDontSee('¿Cambiar el código')
             ->call('save')
             ->assertHasNoFormErrors();
 
         $this->assertSame('CLHOJP-001', $cliente->fresh()->codigo);
     }
 
-    public function test_imported_code_is_not_questioned_until_name_or_type_change(): void
+    public function test_keeping_the_code_hides_the_notice_until_the_suggestion_changes(): void
     {
-        $cliente = Cliente::factory()->create(['codigo' => 'C-15', 'nombre_comercial' => 'Juan Pérez']);
-        $cliente->user->update(['tipo_cliente' => ClientType::Franquiciado]);
+        $cliente = $this->franquiciado();
 
         Livewire::test(EditCliente::class, ['record' => $cliente->getRouteKey()])
-            ->assertDontSee('Usar CL')
+            ->set('data.acceso.tipo_cliente', ClientType::Hotelero->value)
+            ->callAction(TestAction::make('mantenerCodigo')->schemaComponent('avisoCodigo'))
+            ->assertDontSee('¿Cambiar el código')
+            ->set('data.acceso.tipo_cliente', ClientType::Mayorista->value)
+            ->assertSee('¿Cambiar el código a CLMAJP-001?')
+            ->set('data.acceso.tipo_cliente', ClientType::Hotelero->value)
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('CLFRJP-001', $cliente->fresh()->codigo);
+        $this->assertSame(ClientType::Hotelero, $cliente->fresh()->user->tipo_cliente);
+    }
+
+    public function test_saving_without_choosing_asks_first(): void
+    {
+        foreach ([[[], 'CLHOJP-001'], [['mantener' => true], 'CLFRJP-001']] as [$eleccion, $codigoFinal]) {
+            Cliente::query()->delete();
+            $cliente = $this->franquiciado();
+
+            $pagina = Livewire::test(EditCliente::class, ['record' => $cliente->getRouteKey()])
+                ->set('data.acceso.tipo_cliente', ClientType::Hotelero->value)
+                ->call('saveAndClose')
+                ->assertActionMounted('decidirCodigo')
+                ->assertNoRedirect();
+            $this->assertSame(ClientType::Franquiciado, $cliente->fresh()->user->tipo_cliente);
+
+            $pagina->callMountedAction($eleccion)
+                ->assertHasNoFormErrors()
+                ->assertRedirect(ClienteResource::getUrl('index'));
+            $this->assertSame($codigoFinal, $cliente->fresh()->codigo);
+            $this->assertSame(ClientType::Hotelero, $cliente->fresh()->user->tipo_cliente);
+        }
+    }
+
+    public function test_imported_code_is_not_questioned_until_name_or_type_change(): void
+    {
+        Livewire::test(EditCliente::class, ['record' => $this->franquiciado('C-15')->getRouteKey()])
+            ->assertDontSee('¿Cambiar el código')
             ->set('data.nombre_comercial', 'Ana Torres')
-            ->assertSee('Usar CLFRAT-001');
+            ->assertSee(['¿Cambiar el código a CLFRAT-001?', 'Cambió el nombre comercial.']);
     }
 
     public function test_code_written_by_hand_or_taken_from_the_button_when_type_changes_on_create(): void

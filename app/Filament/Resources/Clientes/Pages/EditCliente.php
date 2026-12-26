@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Clientes\Pages;
 
+use App\Filament\Concerns\ConfirmaCodigo;
 use App\Filament\Concerns\SavesAndCloses;
 use App\Filament\Resources\Clientes\ClienteResource;
 use App\Filament\Resources\Clientes\Schemas\ClienteForm;
@@ -12,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 
 class EditCliente extends EditRecord
 {
+    use ConfirmaCodigo;
     use SavesAndCloses;
 
     protected static string $resource = ClienteResource::class;

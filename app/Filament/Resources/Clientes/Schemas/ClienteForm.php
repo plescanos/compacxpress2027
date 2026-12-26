@@ -44,17 +44,6 @@ class ClienteForm
                             ->afterStateUpdated(fn (Get $get, Set $set, HasSchemas $livewire) => CampoCodigo::proponer($get, $set, $livewire, self::codigoPropuesto($get)))
                             ->maxLength(255)
                             ->columnSpanFull(),
-                        CampoCodigo::make('codigo')
-                            ->propuesta(
-                                self::codigoPropuesto(...),
-                                guardada: fn (Cliente $record): ?string => Codigo::paraCliente($record->nombre_comercial, $record->user->tipo_cliente),
-                                ejemplo: 'CLFRJP-001',
-                                ayudaAlCrear: 'Se propone solo: CL, letras del tipo, iniciales del nombre y un número. Ej.: CLFRJP-001. Puede cambiarlo, sin repetir.',
-                            ),
-                        TextInput::make('ruc')
-                            ->label('RUC')
-                            ->maxLength(45)
-                            ->rule(fn (?Cliente $record): Closure => self::rucValido($record)),
                         Select::make('acceso.tipo_cliente')
                             ->label('Tipo de cliente')
                             ->options(ClientType::class)
@@ -62,6 +51,19 @@ class ClienteForm
                             ->required()
                             ->live()
                             ->afterStateUpdated(fn (Get $get, Set $set, HasSchemas $livewire) => CampoCodigo::proponer($get, $set, $livewire, self::codigoPropuesto($get))),
+                        CampoCodigo::make('codigo')
+                            ->propuesta(
+                                self::codigoPropuesto(...),
+                                guardada: fn (Cliente $record): ?string => Codigo::paraCliente($record->nombre_comercial, $record->user->tipo_cliente),
+                                motivo: self::cambioDeDatos(...),
+                                ejemplo: 'CLFRJP-001',
+                                ayudaAlCrear: 'Se propone solo: CL, letras del tipo, iniciales del nombre y un número. Ej.: CLFRJP-001. Puede cambiarlo, sin repetir.',
+                            ),
+                        CampoCodigo::aviso(),
+                        TextInput::make('ruc')
+                            ->label('RUC')
+                            ->maxLength(45)
+                            ->rule(fn (?Cliente $record): Closure => self::rucValido($record)),
                         Select::make('asesor_id')
                             ->label('Asesor')
                             ->options(fn (?Cliente $record): array => self::asesores($record))
@@ -209,6 +211,20 @@ class ClienteForm
         $tipo = $get('acceso.tipo_cliente');
 
         return Codigo::paraCliente($get('nombre_comercial'), is_string($tipo) ? ClientType::tryFrom($tipo) : $tipo);
+    }
+
+    /** Qué cambió de los datos que forman el código, para explicarlo en el aviso. */
+    private static function cambioDeDatos(Get $get, Cliente $record): string
+    {
+        $tipo = $get('acceso.tipo_cliente');
+        $tipo = is_string($tipo) ? ClientType::tryFrom($tipo) : $tipo;
+        $anterior = $record->user->tipo_cliente;
+
+        return match (true) {
+            $tipo === $anterior => 'Cambió el nombre comercial.',
+            $anterior === null => "Eligió el tipo de cliente {$tipo?->getLabel()}.",
+            default => "Cambió el tipo de cliente de {$anterior->getLabel()} a {$tipo?->getLabel()}.",
+        };
     }
 
     /** Solo se valida cuando cambia: los datos importados pueden traer RUC mal escritos. */
