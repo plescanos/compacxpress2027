@@ -51,6 +51,18 @@ class ClienteResource extends Resource
         return $record?->nombre();
     }
 
+    /** @return list<string> */
+    public static function getGloballySearchableAttributes(): array
+    {
+        return ['codigo', 'nombre_comercial', 'ruc', 'user.name', 'user.email'];
+    }
+
+    /** @param  Cliente  $record */
+    public static function getGlobalSearchResultDetails(Model $record): array
+    {
+        return array_filter(['Código' => $record->codigo, 'Ciudad' => $record->user->ciudad]);
+    }
+
     public static function getPages(): array
     {
         return [

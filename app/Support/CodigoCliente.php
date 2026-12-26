@@ -52,11 +52,11 @@ final class CodigoCliente
 
     /**
      * Código propuesto para un cliente nuevo: CL, letras del tipo, iniciales del nombre y el número que sigue.
-     * Juan Pérez, franquiciado → CLFRJP-001. Sin tipo todavía, CLJP-001. Es null mientras no haya nombre.
+     * Juan Pérez, franquiciado → CLFRJP-001; Hotel Casa Real, hotelero → CLHOCR-001. Sin tipo todavía, CLJP-001. Es null mientras no haya nombre.
      */
     public static function proponer(?string $nombre, ?ClientType $tipo): ?string
     {
-        $iniciales = self::iniciales($nombre);
+        $iniciales = self::iniciales($nombre, $tipo);
 
         return $iniciales === null ? null : self::siguiente(self::PREFIJO.$tipo?->prefijoCodigo().$iniciales);
     }
@@ -81,14 +81,22 @@ final class CodigoCliente
         return $letras.'-'.str_pad((string) ($ultimo + 1), strlen($partes[2] ?? '000'), '0', STR_PAD_LEFT);
     }
 
-    /** Iniciales de las dos primeras palabras, sin contar "de", "la", "y"...; con una sola palabra, sus dos primeras letras. */
-    private static function iniciales(?string $nombre): ?string
+    /**
+     * Iniciales de las dos primeras palabras; con una sola, sus dos primeras letras. No cuentan "de", "la", "y"...
+     * ni la palabra que repite el tipo ("Hotel" en un hotelero), que ya está en las letras del tipo.
+     */
+    private static function iniciales(?string $nombre, ?ClientType $tipo): ?string
     {
         $palabras = Str::of(Str::ascii((string) $nombre))
             ->lower()
             ->matchAll('/[a-z]+/')
             ->reject(fn (string $palabra): bool => in_array($palabra, ['de', 'del', 'el', 'la', 'las', 'los', 'y', 'e'], true))
             ->values();
+
+        $sinTipo = $palabras
+            ->reject(fn (string $palabra): bool => $tipo !== null && strlen($palabra) >= 5 && str_starts_with($tipo->value, substr($palabra, 0, 5)))
+            ->values();
+        $palabras = $sinTipo->isEmpty() ? $palabras : $sinTipo;
 
         return match ($palabras->count()) {
             0 => null,

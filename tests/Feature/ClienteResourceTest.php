@@ -145,6 +145,29 @@ class ClienteResourceTest extends TestCase
         $this->assertNull(CodigoCliente::proponer(' ', ClientType::Hotelero));
     }
 
+    public function test_initials_skip_the_word_that_repeats_the_type(): void
+    {
+        $this->assertSame('CLHOCR-001', CodigoCliente::proponer('Hotel Casa Real', ClientType::Hotelero));
+        $this->assertSame('CLDISN-001', CodigoCliente::proponer('Distribuidora Sierra Norte', ClientType::Distribuidor));
+        $this->assertSame('CLFRHC-001', CodigoCliente::proponer('Hotel Casa Real', ClientType::Franquiciado));
+        $this->assertSame('CLHOHO-001', CodigoCliente::proponer('Hotel', ClientType::Hotelero));
+    }
+
+    public function test_searches_by_part_of_the_code_in_list_and_top_bar(): void
+    {
+        $hotel = Cliente::factory()->create(['codigo' => 'CLHOCR-001', 'nombre_comercial' => 'Hotel Casa Real']);
+        $franquicia = Cliente::factory()->create(['codigo' => 'CLFRJP-001', 'nombre_comercial' => 'Juan Pérez']);
+
+        foreach (['clho', 'casa'] as $busqueda) {
+            Livewire::test(ListClientes::class)
+                ->searchTable($busqueda)
+                ->assertCanSeeTableRecords([$hotel])
+                ->assertCanNotSeeTableRecords([$franquicia]);
+
+            $this->assertSame(['Hotel Casa Real'], ClienteResource::getGlobalSearchResults($busqueda)->pluck('title')->all());
+        }
+    }
+
     public function test_each_type_has_its_own_prefix(): void
     {
         $prefijos = [];
