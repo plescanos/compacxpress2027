@@ -20,7 +20,7 @@ Nueva versión del extranet de Compac, reescrita en **Laravel 13 + Filament 5** 
 
 Cada usuario tiene un **tipo** (`cliente`, `empresa`, `superusuario`) y un **estado** (`activo`, `inactivo`), guardados como palabras. El tipo decide a qué panel entra, y uno o más **roles** (`gerente`, `it`, `jefe_comercial`, `asesor`, `asistente_administrativo`, `produccion`, `facturacion`, `despacho`, `cliente`) (`spatie/laravel-permission`) que deciden qué puede hacer. Los permisos se validan en el servidor con policies. Un usuario inactivo no entra a ningún panel. Los usuarios no se borran, se desactivan.
 
-La **ciudad** es texto libre, sin tabla aparte: el formulario sugiere las ciudades ya registradas y, si se escribe una nueva, se guarda con formato ("santo domingo" → "Santo Domingo") y se compara por slug para no duplicarla ("DURAN" reutiliza "Durán").
+La **ciudad** es texto, sin tabla aparte. En la base se guarda como slug con guion bajo (`santo_domingo`), así "DURAN" y "Durán" son la misma, y en pantalla se muestra el nombre. Al escribir, el formulario sugiere las ciudades ya registradas y, si ninguna coincide, las del Ecuador (`config/ciudades.php`, datos de GeoNames); si tampoco está ahí, se puede agregar.
 
 El personal tiene un **código** (Ana Torres → `COAT-001`), igual para administradores, que se propone al escribir el nombre y no se repite ni entre el personal ni con los clientes. La importación se lo asigna a quien no tenga.
 

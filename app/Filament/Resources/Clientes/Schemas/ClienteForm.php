@@ -5,10 +5,10 @@ namespace App\Filament\Resources\Clientes\Schemas;
 use App\Enums\ClientType;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
+use App\Filament\Forms\CampoCiudad;
 use App\Filament\Forms\CampoCodigo;
 use App\Models\Cliente;
 use App\Models\User;
-use App\Support\Ciudad;
 use App\Support\Codigo;
 use Closure;
 use Filament\Forms\Components\Select;
@@ -69,11 +69,7 @@ class ClienteForm
                         TextInput::make('telefono')
                             ->label('Teléfono')
                             ->maxLength(45),
-                        TextInput::make('acceso.ciudad')
-                            ->label('Ciudad')
-                            ->maxLength(100)
-                            ->datalist(fn (): array => Ciudad::opciones())
-                            ->helperText('Elija una existente o escriba una nueva.'),
+                        CampoCiudad::make('acceso.ciudad'),
                         Textarea::make('direccion')
                             ->label('Dirección')
                             ->rows(2)

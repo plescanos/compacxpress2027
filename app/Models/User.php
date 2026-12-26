@@ -64,6 +64,12 @@ class User extends Authenticatable implements FilamentUser
         return Attribute::set(fn (?string $value): ?string => Codigo::normalizar($value));
     }
 
+    /** Se guarda como slug ("santo_domingo"); para mostrarla, Ciudad::nombre(). */
+    protected function ciudad(): Attribute
+    {
+        return Attribute::set(fn (?string $value): ?string => Ciudad::slug($value));
+    }
+
     /** Datos comerciales, solo para usuarios de tipo cliente. */
     public function cliente(): HasOne
     {
@@ -110,14 +116,6 @@ class User extends Authenticatable implements FilamentUser
 
     protected static function booted(): void
     {
-        // Normaliza la ciudad y la empareja por slug con las ya registradas.
-        static::saving(function (User $user): void {
-            if ($user->isDirty('ciudad')) {
-                $user->ciudad = Ciudad::resolver($user->ciudad);
-                $user->ciudad_slug = Ciudad::slug($user->ciudad);
-            }
-        });
-
         // Todo usuario de tipo cliente aparece en Clientes, se cree donde se cree.
         static::saved(function (User $user): void {
             $esCliente = ($user->tipo_usuario ?? UserType::Cliente) === UserType::Cliente;

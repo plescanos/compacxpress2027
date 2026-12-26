@@ -9,6 +9,7 @@ use App\Filament\Resources\Clientes\Pages\ViewCliente;
 use App\Filament\Resources\Clientes\Schemas\ClienteForm;
 use App\Filament\Resources\Clientes\Tables\ClientesTable;
 use App\Models\Cliente;
+use App\Support\Ciudad;
 use BackedEnum;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -60,7 +61,7 @@ class ClienteResource extends Resource
     /** @param  Cliente  $record */
     public static function getGlobalSearchResultDetails(Model $record): array
     {
-        return array_filter(['Código' => $record->codigo, 'Ciudad' => $record->user->ciudad]);
+        return array_filter(['Código' => $record->codigo, 'Ciudad' => Ciudad::nombre($record->user->ciudad)]);
     }
 
     public static function getPages(): array

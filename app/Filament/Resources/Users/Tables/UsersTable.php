@@ -56,7 +56,8 @@ class UsersTable
                     ->toggleable(),
                 TextColumn::make('ciudad')
                     ->label('Ciudad')
-                    ->searchable()
+                    ->formatStateUsing(fn (string $state): ?string => Ciudad::nombre($state))
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->whereLike('ciudad', '%'.(Ciudad::slug($search) ?? $search).'%'))
                     ->sortable()
                     ->toggleable(),
                 TextColumn::make('roles.etiqueta')
@@ -84,7 +85,7 @@ class UsersTable
                     ->options(ClientType::class),
                 SelectFilter::make('ciudad')
                     ->label('Ciudad')
-                    ->options(fn (): array => array_combine(Ciudad::opciones(), Ciudad::opciones()) ?: []),
+                    ->options(fn (): array => Ciudad::opciones()),
                 SelectFilter::make('roles')
                     ->label('Rol')
                     ->relationship('roles', 'etiqueta'),

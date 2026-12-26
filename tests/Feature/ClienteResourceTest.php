@@ -67,7 +67,7 @@ class ClienteResourceTest extends TestCase
         $this->assertSame('0.125', $cliente->flete_por_kilo);
         $this->assertTrue($cliente->asesor->is($asesor));
         $this->assertSame(UserType::Cliente, $cliente->user->tipo_usuario);
-        $this->assertSame('Santo Domingo', $cliente->user->ciudad);
+        $this->assertSame('santo_domingo', $cliente->user->ciudad);
         $this->assertTrue($cliente->user->hasRole('cliente'));
         $this->assertTrue(Hash::check('clave-segura-123', $cliente->user->password));
     }
@@ -265,7 +265,7 @@ class ClienteResourceTest extends TestCase
             ->assertCanSeeTableRecords([$alfa])
             ->assertCanNotSeeTableRecords([$zeta])
             ->searchTable('')
-            ->filterTable('ciudad', 'Quito')
+            ->filterTable('ciudad', 'quito')
             ->assertCanSeeTableRecords([$zeta])
             ->assertCanNotSeeTableRecords([$alfa])
             ->resetTableFilters()

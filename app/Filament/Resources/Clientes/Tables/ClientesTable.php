@@ -51,7 +51,8 @@ class ClientesTable
                 TextColumn::make('user.ciudad')
                     ->label('Ciudad')
                     ->placeholder('—')
-                    ->searchable()
+                    ->formatStateUsing(fn (string $state): ?string => Ciudad::nombre($state))
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->whereHas('user', fn (Builder $query): Builder => $query->whereLike('ciudad', '%'.(Ciudad::slug($search) ?? $search).'%')))
                     ->sortable(),
                 TextColumn::make('asesor.name')
                     ->label('Asesor')
@@ -76,7 +77,7 @@ class ClientesTable
                     ->query(fn (Builder $query, array $data): Builder => self::filtrarUsuario($query, 'tipo_cliente', $data['value'])),
                 SelectFilter::make('ciudad')
                     ->label('Ciudad')
-                    ->options(fn (): array => array_combine(Ciudad::opciones(), Ciudad::opciones()))
+                    ->options(fn (): array => Ciudad::opciones())
                     ->query(fn (Builder $query, array $data): Builder => self::filtrarUsuario($query, 'ciudad', $data['value'])),
                 SelectFilter::make('asesor_id')
                     ->label('Asesor')

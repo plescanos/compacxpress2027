@@ -5,10 +5,10 @@ namespace App\Filament\Resources\Users\Schemas;
 use App\Enums\ClientType;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
+use App\Filament\Forms\CampoCiudad;
 use App\Filament\Forms\CampoCodigo;
 use App\Models\User;
 use App\Support\Access;
-use App\Support\Ciudad;
 use App\Support\Codigo;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -54,11 +54,7 @@ class UserForm
                             ->label('Celular')
                             ->tel()
                             ->maxLength(30),
-                        TextInput::make('ciudad')
-                            ->label('Ciudad')
-                            ->maxLength(100)
-                            ->datalist(fn (): array => Ciudad::opciones())
-                            ->helperText('Elija una existente o escriba una nueva; se guarda con formato y sin duplicados.'),
+                        CampoCiudad::make('ciudad'),
                         TextInput::make('password')
                             ->label('Contraseña')
                             ->password()

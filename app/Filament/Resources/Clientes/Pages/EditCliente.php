@@ -31,10 +31,9 @@ class EditCliente extends EditRecord
         return $record;
     }
 
-    /** Muestra la ciudad con el formato guardado y no deja la clave escrita en pantalla. */
+    /** No deja la clave escrita en pantalla. */
     protected function afterSave(): void
     {
-        $this->data['acceso']['ciudad'] = $this->getRecord()->user->ciudad;
         $this->data['acceso']['password'] = null;
     }
 }
