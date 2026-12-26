@@ -22,9 +22,9 @@ trait MuestraImportacion
             $this->warn('Se guardan, pero conviene revisarlas:');
             $this->table(['Fila', 'Código', 'Aviso'], $importador->avisos);
         }
-        if ($importador->sinTamano !== []) {
-            $this->warn('Estas subcategorías no son un tamaño: sus SKU se guardan sin presentación. Decida si alguna debe ser categoría o grupo:');
-            $this->table(['Subcategoría', 'SKU'], collect($importador->sinTamano)->map(fn (int $cantidad, string $nombre): array => [$nombre, $cantidad])->values()->all());
+        if ($importador->etiquetadas !== []) {
+            $this->info('Estas subcategorías no son un tamaño: pasan a ser etiquetas de sus SKU.');
+            $this->table(['Etiqueta', 'SKU'], collect($importador->etiquetadas)->map(fn (int $cantidad, string $nombre): array => [$nombre, $cantidad])->values()->all());
         }
         if ($prueba) {
             $this->info('Fue una prueba: no se guardó nada.');

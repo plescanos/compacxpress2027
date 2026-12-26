@@ -264,6 +264,29 @@ class SkuResourceTest extends TestCase
         $this->assertSame('Agregar "505"', Catalogo::buscar('presentacion', '505')['505']);
     }
 
+    public function test_tags_are_saved_without_repeating_and_filter_the_list(): void
+    {
+        $sku = Sku::factory()->create(['nombre' => 'Cloro']);
+        $otro = Sku::factory()->create(['nombre' => 'Jabón']);
+        $otro->etiquetar(['Envases']);
+
+        Livewire::test(EditSku::class, ['record' => $sku->id])
+            ->fillForm(['etiquetas' => ['Promoción', 'PROMOCION', 'Microlimpia']])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        Livewire::test(EditSku::class, ['record' => $sku->id])->assertSchemaStateSet(['etiquetas' => ['Microlimpia', 'Promoción']]);
+
+        Livewire::test(ListSkus::class)
+            ->filterTable('etiquetas', ['promocion'])
+            ->assertCanSeeTableRecords([$sku])
+            ->assertCanNotSeeTableRecords([$otro])
+            ->resetTableFilters()
+            ->searchTable('envases')
+            ->assertCanSeeTableRecords([$otro])
+            ->assertCanNotSeeTableRecords([$sku]);
+        $this->assertSame([$sku->id], Sku::conEtiqueta('Promoción')->pluck('id')->all());
+    }
+
     public function test_permissions_decide_who_sees_and_who_manages(): void
     {
         $sku = Sku::factory()->create();

@@ -60,7 +60,10 @@ class CargarSkusTest extends TestCase
         $this->assertSame(26.0, $abono->peso());
         $this->assertSame('aabbcc', $abono->datosCategoria->color);
         $this->assertSame(25.0, (float) $abono->datosPresentacion->contenido);
-        $this->assertNull(Sku::where('codigo', 'C-DC-04')->sole()->presentacion);
+        $combo = Sku::where('codigo', 'C-DC-04')->sole();
+        $this->assertNull($combo->presentacion);
+        $this->assertSame(['promocion'], $combo->etiquetas->pluck('slug')->all());
+        $this->assertCount(0, $abono->etiquetas);
         $this->assertFalse(Presentacion::where('nombre', 'Promoción')->exists());
     }
 
@@ -98,6 +101,17 @@ class CargarSkusTest extends TestCase
 
         $sku = Sku::sole();
         $this->assertSame(['Cloro', 'Compac', 5.0, 4.0], [$sku->nombre, $sku->marca, $sku->precio(), $sku->peso()]);
+    }
+
+    public function test_tags_column_replaces_the_tags_and_a_blank_cell_keeps_them(): void
+    {
+        Sku::factory()->create(['codigo' => 'A-1'])->etiquetar(['Envases']);
+        Sku::factory()->create(['codigo' => 'A-2'])->etiquetar(['Envases']);
+
+        $this->artisan('skus:cargar', ['archivo' => $this->csv("codigo,etiquetas\nA-1,\"Promoción, PROMOCION | Hotel\"\nA-2,\n")])->assertSuccessful();
+
+        $this->assertSame(['hotel', 'promocion'], Sku::where('codigo', 'A-1')->sole()->etiquetas->pluck('slug')->all());
+        $this->assertSame(['envases'], Sku::where('codigo', 'A-2')->sole()->etiquetas->pluck('slug')->all());
     }
 
     public function test_an_edited_bulk_content_survives_a_new_load(): void

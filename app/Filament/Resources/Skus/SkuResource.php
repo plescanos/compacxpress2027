@@ -45,13 +45,13 @@ class SkuResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with(['componentes.componente', 'datosCategoria', 'datosPresentacion']);
+        return parent::getEloquentQuery()->with(['componentes.componente', 'datosCategoria', 'datosPresentacion', 'etiquetas']);
     }
 
     /** @return list<string> */
     public static function getGloballySearchableAttributes(): array
     {
-        return ['codigo', 'nombre'];
+        return ['codigo', 'nombre', 'etiquetas.nombre'];
     }
 
     /** @param  Sku  $record */

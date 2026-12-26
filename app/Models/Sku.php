@@ -138,6 +138,31 @@ class Sku extends Model
         return $this->belongsTo(Presentacion::class, 'presentacion', 'slug');
     }
 
+    public function etiquetas(): BelongsToMany
+    {
+        return $this->belongsToMany(Etiqueta::class, 'etiqueta_sku', 'sku_id', 'etiqueta', 'id', 'slug')->orderBy('nombre');
+    }
+
+    /**
+     * Deja solo estas etiquetas o, con $conservar, las suma a las que tiene. Crea las que falten.
+     *
+     * @param  iterable<string>  $textos
+     * @return bool si cambió algo
+     */
+    public function etiquetar(iterable $textos, bool $conservar = false): bool
+    {
+        $cambios = $this->etiquetas()->sync(Etiqueta::registrar($textos), detaching: ! $conservar);
+        $this->unsetRelation('etiquetas');
+
+        return $cambios['attached'] !== [] || $cambios['detached'] !== [];
+    }
+
+    /** SKU con esta etiqueta, por su slug o su nombre. */
+    public function scopeConEtiqueta(Builder $query, string $etiqueta): Builder
+    {
+        return $query->whereHas('etiquetas', fn (Builder $etiquetas): Builder => $etiquetas->where('slug', Catalogo::slug($etiqueta)));
+    }
+
     /** SKU que contiene el kit, con su cantidad. */
     public function componentes(): HasMany
     {

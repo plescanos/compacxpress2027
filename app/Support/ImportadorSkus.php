@@ -6,6 +6,7 @@ use App\Enums\EstadoSku;
 use App\Enums\PrecioPor;
 use App\Enums\TarifaIva;
 use App\Models\Categoria;
+use App\Models\Etiqueta;
 use App\Models\Presentacion;
 use App\Models\Sku;
 use Illuminate\Http\File;
@@ -40,6 +41,7 @@ final class ImportadorSkus
         'iva' => ['iva', 'iva_prod'],
         'pvp_base' => ['pvp_base', 'pvp_sku_base'],
         'peso_kg' => ['peso_kg', 'peso'],
+        'etiquetas' => ['etiquetas', 'etiqueta'],
         'foto' => ['foto', 'img_file'],
     ];
 
@@ -52,8 +54,8 @@ final class ImportadorSkus
     /** @var list<array{0: int|string, 1: string, 2: string}> guardadas, pero con algo que revisar */
     public array $avisos = [];
 
-    /** @var array<string, int> subcategorías antiguas que no son un tamaño => SKU que las tenían */
-    public array $sinTamano = [];
+    /** @var array<string, int> subcategorías antiguas que no son un tamaño y pasan a etiqueta => SKU que las tenían */
+    public array $etiquetadas = [];
 
     /** @var array<string, int|string> código => fila donde ya salió */
     private array $vistos = [];
@@ -83,7 +85,7 @@ final class ImportadorSkus
         foreach ($presentaciones as $fila) {
             $contenido = self::contenidoAntiguo($fila);
 
-            // Las que no son un tamaño eran una clasificación provisional.
+            // Las que no son un tamaño pasan a etiquetas de cada SKU.
             if ($contenido !== null) {
                 self::guardarCatalogo(Presentacion::class, $fila, $fila['subcategoria'] ?? null, ['orden' => $fila['orden_id'] ?? null, 'contenido' => $contenido]);
             }
@@ -137,6 +139,7 @@ final class ImportadorSkus
 
         try {
             [$sku, $datos] = $this->preparar($numero, $fila, $codigo);
+            $etiquetas = $this->etiquetas($fila);
         } catch (FilaInvalida $error) {
             $this->totales['con_error']++;
             $this->errores[] = [$numero, $codigo ?? '—', $error->getMessage()];
@@ -155,6 +158,15 @@ final class ImportadorSkus
 
         $cambia = $sku->isDirty();
         $sku->save();
+
+        if ($etiquetas !== null) {
+            $cambia = $sku->etiquetar($etiquetas) || $cambia;
+        }
+        if (($subcategoria = $this->subcategoriaSinTamano($fila)) !== null) {
+            $this->etiquetadas[$subcategoria] = ($this->etiquetadas[$subcategoria] ?? 0) + 1;
+            $cambia = $sku->etiquetar([$subcategoria], conservar: true) || $cambia;
+        }
+
         $fotoNueva = $this->copiarFoto($numero, $sku, $dato('foto'));
 
         $this->totales[match (true) {
@@ -301,20 +313,69 @@ final class ImportadorSkus
             return $slug;
         }
 
-        $antigua = $this->limpio($fila['subcategoria'] ?? null)
-            ?? $this->limpio(($this->catalogos['subcategoria_productos'] ?? null)?->get((string) $id)['subcategoria'] ?? null)
-            ?? config('legacy.subcategorias_sin_tamano')[$id] ?? null;
+        $antigua = $this->subcategoria($fila);
 
         if ($antigua !== null && PesoSku::desdeTexto($antigua) !== null) {
             return $this->nombreDeCatalogo('presentacion', $antigua);
         }
-        if ($antigua !== null) {
-            $this->sinTamano[$antigua] = ($this->sinTamano[$antigua] ?? 0) + 1;
-        } elseif ($id !== null) {
+        if ($antigua === null && $id !== null) {
             $this->aviso($numero, $codigo, "No se conoce subcategoria_id {$id}: cargue también la tabla subcategoria_productos.");
         }
 
         return null;
+    }
+
+    /**
+     * Nombre de la subcategoría antigua de la fila.
+     *
+     * @param  array<string, mixed>  $fila
+     */
+    private function subcategoria(array $fila): ?string
+    {
+        $id = (string) $this->limpio($fila['subcategoria_id'] ?? null);
+
+        return $this->limpio($fila['subcategoria'] ?? null)
+            ?? $this->limpio(($this->catalogos['subcategoria_productos'] ?? null)?->get($id)['subcategoria'] ?? null)
+            ?? config('legacy.subcategorias_sin_tamano')[$id] ?? null;
+    }
+
+    /**
+     * La subcategoría antigua, si no era un tamaño sino una forma de agrupar: pasa a ser una etiqueta.
+     *
+     * @param  array<string, mixed>  $fila
+     */
+    private function subcategoriaSinTamano(array $fila): ?string
+    {
+        $antigua = $this->subcategoria($fila);
+        $id = $this->limpio($fila['subcategoria_id'] ?? null);
+        $esPresentacion = $id !== null && Presentacion::query()->where('legacy_id', $id)->exists();
+
+        return $antigua === null || $esPresentacion || PesoSku::desdeTexto($antigua) !== null ? null : Str::limit($antigua, Etiqueta::LARGO_MAXIMO, '');
+    }
+
+    /**
+     * Etiquetas de la fila, separadas por coma, punto y coma o barra. Null si no trae: conserva las que tenga.
+     *
+     * @param  array<string, mixed>  $fila
+     * @return ?list<string>
+     */
+    private function etiquetas(array $fila): ?array
+    {
+        $texto = $this->dato($fila, 'etiquetas');
+
+        if ($texto === null) {
+            return null;
+        }
+
+        $etiquetas = preg_split('/\s*[,;|]\s*/', $texto, flags: PREG_SPLIT_NO_EMPTY);
+
+        foreach ($etiquetas as $etiqueta) {
+            if (mb_strlen($etiqueta) > Etiqueta::LARGO_MAXIMO) {
+                throw new FilaInvalida('Una etiqueta tiene más de '.Etiqueta::LARGO_MAXIMO.' caracteres.');
+            }
+        }
+
+        return $etiquetas;
     }
 
     private function nombreDeCatalogo(string $columna, string $nombre): string

@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Skus\Tables;
 
 use App\Enums\EstadoSku;
 use App\Enums\TipoSku;
+use App\Models\Etiqueta;
 use App\Models\Sku;
 use App\Support\Catalogo;
 use Filament\Actions\EditAction;
@@ -49,6 +50,14 @@ class SkusTable
                     ->placeholder('—')
                     ->searchable()
                     ->sortable(),
+                TextColumn::make('etiquetas.nombre')
+                    ->label('Etiquetas')
+                    ->badge()
+                    ->color('info')
+                    ->placeholder('—')
+                    ->searchable()
+                    ->wrap()
+                    ->toggleable(),
                 TextColumn::make('marca')
                     ->label('Marca')
                     ->placeholder('—')
@@ -88,6 +97,13 @@ class SkusTable
                 SelectFilter::make('marca')
                     ->label('Marca')
                     ->options(fn (): array => Catalogo::opciones('marca')),
+                SelectFilter::make('etiquetas')
+                    ->label('Etiquetas')
+                    ->multiple()
+                    ->options(fn (): array => Etiqueta::enUso())
+                    ->query(fn (Builder $query, array $data): Builder => blank($data['values'] ?? null)
+                        ? $query
+                        : $query->whereHas('etiquetas', fn (Builder $etiquetas): Builder => $etiquetas->whereIn('slug', $data['values']))),
                 Filter::make('sin_peso')
                     ->label('Solo los que no tienen peso')
                     ->query(fn (Builder $query): Builder => $query->where('tipo', TipoSku::Simple)->whereNull('peso_kg')),

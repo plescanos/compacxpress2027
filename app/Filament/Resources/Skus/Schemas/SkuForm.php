@@ -10,6 +10,7 @@ use App\Enums\TipoSku;
 use App\Filament\Forms\Aviso;
 use App\Filament\Forms\CampoCatalogo;
 use App\Filament\Resources\Skus\Tables\SkusTable;
+use App\Models\Etiqueta;
 use App\Models\Sku;
 use App\Models\SkuComponente;
 use App\Support\PesoSku;
@@ -21,6 +22,7 @@ use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Repeater\TableColumn;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Callout;
@@ -122,6 +124,17 @@ class SkuForm
                         CampoCatalogo::make('grupo')
                             ->label('Grupo')
                             ->helperText('Opcional. Reúne varias categorías.'),
+                        TagsInput::make('etiquetas')
+                            ->label('Etiquetas')
+                            ->placeholder('Escriba una y presione Enter')
+                            ->suggestions(fn (): array => array_values(Etiqueta::enUso()))
+                            ->splitKeys([','])
+                            ->nestedRecursiveRules(['max:'.Etiqueta::LARGO_MAXIMO])
+                            ->afterStateHydrated(fn (TagsInput $component, ?Sku $record): TagsInput => $component->state($record?->etiquetas->pluck('nombre')->all() ?? []))
+                            ->dehydrated(false)
+                            ->saveRelationshipsUsing(fn (Sku $record, ?array $state): bool => $record->etiquetar($state ?? []))
+                            ->helperText('Opcional. Puede poner varias, como Promoción o Envases. Sirven para buscar y filtrar SKU.')
+                            ->columnSpanFull(),
                         Textarea::make('descripcion')
                             ->label('Descripción')
                             ->rows(2)
