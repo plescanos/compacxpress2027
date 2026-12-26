@@ -78,7 +78,7 @@ class SkuForm
                                     $fail($error);
                                 }
                             })
-                            ->helperText('Escriba el mismo código que tiene en Perseo: con él se unirán los dos sistemas.'),
+                            ->helperText('Escriba el mismo código que usa en sus facturas. No se puede repetir.'),
                         Select::make('estado')
                             ->label('Estado')
                             ->options(EstadoSku::class)
@@ -89,7 +89,7 @@ class SkuForm
                             ->helperText('Uno inactivo no se podrá pedir en órdenes nuevas.'),
                         Aviso::make('Está cambiando el código de este SKU')
                             ->key('avisoCodigoSku')
-                            ->description(fn (?Sku $record): string => "Antes era {$record?->codigo}. Si en Perseo sigue con el código anterior, los dos sistemas dejarán de coincidir: cámbielo también allá.")
+                            ->description(fn (?Sku $record): string => "Antes era {$record?->codigo}. Si el anterior ya consta en facturas u otros documentos, conviene mantenerlo.")
                             ->visible(fn (Get $get, ?Sku $record): bool => $record !== null
                                 && filled($get('codigo'))
                                 && Sku::normalizarCodigo($get('codigo')) !== $record->codigo)

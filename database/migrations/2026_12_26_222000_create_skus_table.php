@@ -27,9 +27,6 @@ return new class extends Migration
             $table->decimal('pvp_base', 12, 3)->nullable()->comment('productos.pvp_sku_base del extranet antiguo');
             $table->decimal('peso_kg', 10, 3)->nullable()->comment('Nulo en un kit: se suma el de sus componentes');
             $table->string('foto')->nullable();
-            // Enlace con Perseo (facturación). Lo llenará la sincronización.
-            $table->string('perseo_id', 45)->nullable()->unique();
-            $table->timestamp('perseo_sincronizado_at')->nullable();
             $table->unsignedBigInteger('legacy_id')->nullable()->unique();
             $table->timestamps();
         });

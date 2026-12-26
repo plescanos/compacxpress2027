@@ -53,7 +53,6 @@ Un SKU es lo que se vende: un producto o un kit de varios. Se administran en `/a
 - Cada kit usa la suma de sus componentes o un precio propio (`skus.precio_kit`). Un kit no puede contener otro kit.
 - El IVA se guarda como `general` o `cero`. El porcentaje general está en `config/skus.php` (`IVA_GENERAL` en `.env`).
 - Categoría, presentación, marca y grupo son texto, sin tablas aparte: el formulario sugiere los ya usados y permite agregar otros.
-- `perseo_id` y `perseo_sincronizado_at` están reservados para enlazar con Perseo. Todavía no hay conexión.
 - Las fotos se guardan en `storage/app/public/skus`. Una sola vez por instalación: `php artisan storage:link`.
 - `php artisan legacy:importar-skus [--dry-run] [--fotos=/ruta/images/pc/productos]` importa los productos del extranet antiguo. Es repetible y solo lee la base antigua, pero reemplaza lo editado aquí.
 

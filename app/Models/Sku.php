@@ -69,7 +69,6 @@ class Sku extends Model
             'contenido' => 'decimal:3',
             'pvp_base' => 'decimal:3',
             'peso_kg' => 'decimal:3',
-            'perseo_sincronizado_at' => 'datetime',
         ];
     }
 
