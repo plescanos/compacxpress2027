@@ -95,11 +95,13 @@ class UserForm
                             ->native(false)
                             ->helperText('Un usuario inactivo no puede iniciar sesión.'),
                         CampoCodigo::make('codigo')
-                            ->propuesta(self::codigoPropuesto(...), ejemplo: 'COAT-001')
-                            ->visible(fn (Get $get): bool => ! self::esCliente($get('tipo_usuario')))
-                            ->helperText(fn (string $operation): string => $operation === 'create'
-                                ? 'Se propone solo: CO, iniciales del nombre y un número. Ej.: Ana Torres, COAT-001. Puede cambiarlo, sin repetir.'
-                                : 'Letras, guion y número, sin repetir. No cambia solo aunque cambie el nombre.'),
+                            ->propuesta(
+                                self::codigoPropuesto(...),
+                                guardada: fn (User $record): ?string => Codigo::paraColaborador($record->name),
+                                ejemplo: 'COAT-001',
+                                ayudaAlCrear: 'Se propone solo: CO, iniciales del nombre y un número. Ej.: Ana Torres, COAT-001. Puede cambiarlo, sin repetir.',
+                            )
+                            ->visible(fn (Get $get): bool => ! self::esCliente($get('tipo_usuario'))),
                         Select::make('tipo_cliente')
                             ->label('Tipo de cliente')
                             ->options(ClientType::class)

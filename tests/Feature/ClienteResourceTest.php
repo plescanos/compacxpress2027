@@ -138,6 +138,54 @@ class ClienteResourceTest extends TestCase
             ->assertFormSet(['codigo' => 'CLIM-001']);
     }
 
+    public function test_new_code_is_offered_when_type_changes_on_edit(): void
+    {
+        $cliente = Cliente::factory()->create(['codigo' => 'CLFRJP-001', 'nombre_comercial' => 'Juan Pérez']);
+        $cliente->user->update(['tipo_cliente' => ClientType::Franquiciado]);
+
+        Livewire::test(EditCliente::class, ['record' => $cliente->getRouteKey()])
+            ->assertDontSee('Usar CL')
+            ->set('data.acceso.tipo_cliente', ClientType::Hotelero->value)
+            ->assertFormSet(['codigo' => 'CLFRJP-001'])
+            ->assertSee('Con los datos nuevos le corresponde CLHOJP-001.')
+            ->callAction(TestAction::make('usarCodigoSugerido')->schemaComponent('codigo'))
+            ->assertFormSet(['codigo' => 'CLHOJP-001'])
+            ->assertDontSee('Usar CL')
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('CLHOJP-001', $cliente->fresh()->codigo);
+    }
+
+    public function test_imported_code_is_not_questioned_until_name_or_type_change(): void
+    {
+        $cliente = Cliente::factory()->create(['codigo' => 'C-15', 'nombre_comercial' => 'Juan Pérez']);
+        $cliente->user->update(['tipo_cliente' => ClientType::Franquiciado]);
+
+        Livewire::test(EditCliente::class, ['record' => $cliente->getRouteKey()])
+            ->assertDontSee('Usar CL')
+            ->set('data.nombre_comercial', 'Ana Torres')
+            ->assertSee('Usar CLFRAT-001');
+    }
+
+    public function test_code_written_by_hand_or_taken_from_the_button_when_type_changes_on_create(): void
+    {
+        Cliente::factory()->create(['codigo' => 'CLFRJP-001']);
+
+        Livewire::test(CreateCliente::class)
+            ->set('data.nombre_comercial', 'Juan Pérez')
+            ->set('data.codigo', 'CLFRJP-001')
+            ->set('data.acceso.tipo_cliente', ClientType::Franquiciado->value)
+            ->callAction(TestAction::make('usarCodigoSugerido')->schemaComponent('codigo'))
+            ->assertFormSet(['codigo' => 'CLFRJP-002'])
+            ->set('data.acceso.tipo_cliente', ClientType::Hotelero->value)
+            ->assertFormSet(['codigo' => 'CLHOJP-001'])
+            ->set('data.codigo', 'VIP-7')
+            ->set('data.acceso.tipo_cliente', ClientType::Mayorista->value)
+            ->assertFormSet(['codigo' => 'VIP-7'])
+            ->assertSee('Usar CLMAJP-001');
+    }
+
     public function test_initials_ignore_accents_and_connecting_words(): void
     {
         $this->assertSame('CLHOOS-001', Codigo::paraCliente('Óptica de la Sierra', ClientType::Hotelero));

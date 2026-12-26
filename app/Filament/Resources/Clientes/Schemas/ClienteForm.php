@@ -45,10 +45,12 @@ class ClienteForm
                             ->maxLength(255)
                             ->columnSpanFull(),
                         CampoCodigo::make('codigo')
-                            ->propuesta(self::codigoPropuesto(...), ejemplo: 'CLFRJP-001')
-                            ->helperText(fn (string $operation): string => $operation === 'create'
-                                ? 'Se propone solo: CL, letras del tipo, iniciales del nombre y un número. Ej.: CLFRJP-001. Puede cambiarlo, sin repetir.'
-                                : 'Letras, guion y número, sin repetir. No cambia solo aunque cambie el nombre o el tipo.'),
+                            ->propuesta(
+                                self::codigoPropuesto(...),
+                                guardada: fn (Cliente $record): ?string => Codigo::paraCliente($record->nombre_comercial, $record->user->tipo_cliente),
+                                ejemplo: 'CLFRJP-001',
+                                ayudaAlCrear: 'Se propone solo: CL, letras del tipo, iniciales del nombre y un número. Ej.: CLFRJP-001. Puede cambiarlo, sin repetir.',
+                            ),
                         TextInput::make('ruc')
                             ->label('RUC')
                             ->maxLength(45)

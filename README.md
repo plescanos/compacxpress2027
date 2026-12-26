@@ -39,7 +39,7 @@ Se administran en `/admin/clientes`: `clientes.ver` permite consultarlos y `clie
 
 - Los datos comerciales están en la tabla `clientes`; los de acceso (nombre, correo, clave, estado, tipo y ciudad) siguen en `users`. Cada usuario de tipo cliente tiene su registro en `clientes`, que se crea solo al guardarlo, y el formulario edita las dos tablas a la vez.
 - El código de cliente lleva letras, guion y número (el guion se pone solo si falta) y no se puede repetir: al escribir uno usado, el formulario avisa quién lo tiene y sugiere el siguiente (CLIM-001 → CLIM-002).
-- Al crear un cliente, el código se propone solo: `CL`, letras del tipo (`ClientType::prefijoCodigo()`), iniciales del nombre comercial y el número que sigue al último de esa serie (franquiciado Juan Pérez → CLFRJP-001; Hotel Casa Real, hotelero → CLHOCR-001, porque "Hotel" ya está en el tipo). Deja de actualizarse si se escribe uno a mano, y no cambia al editar.
+- Al crear un cliente, el código se propone solo: `CL`, letras del tipo (`ClientType::prefijoCodigo()`), iniciales del nombre comercial y el número que sigue al último de esa serie (franquiciado Juan Pérez → CLFRJP-001; Hotel Casa Real, hotelero → CLHOCR-001, porque "Hotel" ya está en el tipo). Si se escribe uno a mano, o al editar, ya no cambia solo: cuando cambian el nombre o el tipo, un botón ofrece el que corresponde.
 - El código y el RUC (10 o 13 dígitos) se validan solo cuando cambian: los clientes importados conservan su código, aunque esté repetido o no tenga guion, y se pueden editar.
 - Límite de crédito y plazo de pago son opcionales. Para quitarlos: su migración (`add_credito_to_clientes_table`), su sección en `ClienteForm` y las dos columnas en el modelo `Cliente`.
 
