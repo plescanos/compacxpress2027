@@ -2,11 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Enums\UserStatus;
 use App\Enums\UserType;
 use App\Filament\Resources\Roles\Pages\CreateRole;
 use App\Filament\Resources\Roles\Pages\EditRole;
 use App\Filament\Resources\Roles\Pages\ListRoles;
 use App\Filament\Resources\Roles\RoleResource;
+use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\EditUser;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\Role;
@@ -203,6 +205,81 @@ class RoleManagementTest extends TestCase
             ->fillForm(['tipo_usuario' => UserType::Superusuario->value])
             ->call('save')
             ->assertHasFormErrors(['tipo_usuario']);
+    }
+
+    public function test_it_role_and_users_are_locked_for_everyone_but_it(): void
+    {
+        $itRole = Role::findByName('it');
+        $it = User::factory()->empresa()->create()->assignRole('it');
+        $superIt = User::factory()->superusuario()->create()->assignRole('it');
+        $empleado = User::factory()->empresa()->create();
+        $gerente = User::factory()->empresa()->create()->assignRole('gerente');
+
+        foreach ([$gerente, $this->admin] as $actor) {
+            $this->actingAs($actor);
+            $this->get(RoleResource::getUrl('edit', ['record' => $itRole]))->assertForbidden();
+            $this->get(UserResource::getUrl('edit', ['record' => $it]))->assertForbidden();
+            $this->get(UserResource::getUrl('edit', ['record' => $superIt]))->assertForbidden();
+
+            Livewire::test(EditUser::class, ['record' => $empleado->getRouteKey()])
+                ->fillForm(['roles' => [$itRole->id]])
+                ->call('save');
+            $this->assertFalse($empleado->fresh()->isIt());
+
+            Livewire::test(CreateUser::class)
+                ->fillForm([
+                    'name' => 'Intruso',
+                    'email' => "intruso{$actor->id}@ejemplo.com",
+                    'password' => 'clave-segura-123',
+                    'tipo_usuario' => UserType::Empresa->value,
+                    'roles' => [$itRole->id],
+                ])
+                ->call('create');
+            $this->assertFalse((bool) User::where('email', "intruso{$actor->id}@ejemplo.com")->first()?->isIt());
+        }
+    }
+
+    public function test_it_can_manage_it_role_and_users(): void
+    {
+        $itRole = Role::findByName('it');
+        $it = User::factory()->empresa()->create()->assignRole('it');
+        $superIt = User::factory()->superusuario()->create()->assignRole('it');
+        $empleado = User::factory()->empresa()->create();
+        $this->actingAs($it);
+
+        Livewire::test(EditUser::class, ['record' => $empleado->getRouteKey()])
+            ->fillForm(['roles' => [$itRole->id]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertTrue($empleado->fresh()->isIt());
+
+        Livewire::test(EditUser::class, ['record' => $superIt->getRouteKey()])
+            ->fillForm(['name' => 'Nombre nuevo'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertSame('Nombre nuevo', $superIt->fresh()->name);
+        $this->assertTrue($superIt->fresh()->isSuperusuario());
+
+        // Aunque se desmarque todo, IT conserva la gestión de usuarios y roles.
+        Livewire::test(EditRole::class, ['record' => $itRole->getRouteKey()])
+            ->fillForm(array_fill_keys(array_map(fn (string $grupo): string => "permisos.{$grupo}", array_keys(Access::GROUPS)), []))
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertPermissions(Access::GROUPS['acceso']['permisos'], $itRole->fresh());
+    }
+
+    public function test_superusuario_can_name_the_first_it_only_when_none_is_active(): void
+    {
+        $empleado = User::factory()->empresa()->create();
+        User::factory()->empresa()->create(['status' => UserStatus::Inactivo])->assignRole('it');
+
+        Livewire::test(EditUser::class, ['record' => $empleado->getRouteKey()])
+            ->fillForm(['roles' => [Role::findByName('it')->id]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertTrue($empleado->fresh()->isIt());
+        $this->assertFalse($this->admin->fresh()->canManageIt());
     }
 
     /** @param list<string> $expected */

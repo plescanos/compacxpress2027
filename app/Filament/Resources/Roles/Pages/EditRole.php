@@ -6,6 +6,7 @@ use App\Filament\Concerns\SavesAndCloses;
 use App\Filament\Resources\Roles\RoleResource;
 use App\Filament\Resources\Roles\Schemas\RoleForm;
 use App\Models\Role;
+use App\Support\Access;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
@@ -39,7 +40,14 @@ class EditRole extends EditRecord
             'descripcion' => $data['descripcion'] ?? null,
         ]);
 
-        return $record->syncPermissions(RoleForm::permisosMarcados($data['permisos'] ?? []));
+        $permisos = RoleForm::permisosMarcados($data['permisos'] ?? []);
+
+        // IT siempre conserva la gestión de usuarios y roles: nadie más podría devolvérsela.
+        if ($record->name === Access::ROLE_IT) {
+            $permisos = array_values(array_unique([...$permisos, ...Access::GROUPS['acceso']['permisos']]));
+        }
+
+        return $record->syncPermissions($permisos);
     }
 
     /** Muestra en pantalla los permisos "Ver" agregados al guardar. */

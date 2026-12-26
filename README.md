@@ -28,6 +28,7 @@ Los roles se administran en `/admin/roles` (permiso `roles.gestionar`). Un usuar
 
 - `app/Support/Access.php` define el catálogo de permisos y los valores **iniciales** de los roles. Desde ahí manda lo que se guarde en la pantalla: volver a ejecutar `php artisan db:seed` no pisa esos cambios, solo agrega los roles y permisos nuevos.
 - Los roles del sistema no se pueden borrar, porque el código y la importación los usan por su nombre interno. Los personalizados se borran cuando ningún usuario los tiene.
+- El rol `it` está bloqueado: solo un usuario de IT puede cambiarlo, asignarlo o quitarlo, y editar a quien lo tiene. Ni el gerente ni un superusuario sin ese rol pueden. Si no queda ningún usuario de IT activo, un superusuario puede nombrar al primero.
 - Un superusuario conserva todos los permisos aunque se editen los roles, y solo otro superusuario puede nombrarlo o editarlo.
 
 ## Instalación local

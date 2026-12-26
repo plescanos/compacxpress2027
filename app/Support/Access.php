@@ -14,8 +14,11 @@ namespace App\Support;
  */
 final class Access
 {
+    /** Rol bloqueado: solo un usuario de IT lo cambia, lo asigna o edita a quien lo tiene (User::canManageIt). */
+    public const ROLE_IT = 'it';
+
     /** Rol que recibe el superusuario creado por el seeder. */
-    public const ROLE_SUPERUSUARIO = 'it';
+    public const ROLE_SUPERUSUARIO = self::ROLE_IT;
 
     public const ROLE_CLIENTE = 'cliente';
 

@@ -6,16 +6,6 @@ use App\Models\User;
 
 class UserPolicy
 {
-    public function before(User $user, string $ability): ?bool
-    {
-        // El superusuario puede todo, salvo borrar (ni siquiera él).
-        if (in_array($ability, ['delete', 'deleteAny', 'forceDelete', 'forceDeleteAny'], true)) {
-            return null;
-        }
-
-        return $user->isSuperusuario() ? true : null;
-    }
-
     public function viewAny(User $user): bool
     {
         return $user->can('usuarios.ver');
@@ -31,10 +21,17 @@ class UserPolicy
         return $user->can('usuarios.gestionar');
     }
 
-    /** A un superusuario solo lo edita otro superusuario (ver before). */
+    /**
+     * A un usuario de IT solo lo edita alguien de IT, aunque además sea superusuario.
+     * A los demás superusuarios solo los edita otro superusuario.
+     */
     public function update(User $user, User $model): bool
     {
-        return $user->can('usuarios.gestionar') && ! $model->isSuperusuario();
+        return $user->can('usuarios.gestionar') && match (true) {
+            $model->isIt() => $user->canManageIt(),
+            $model->isSuperusuario() => $user->isSuperusuario(),
+            default => true,
+        };
     }
 
     /** Los usuarios no se borran: se desactivan, para conservar el historial de órdenes. */
