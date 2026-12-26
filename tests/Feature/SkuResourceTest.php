@@ -14,6 +14,7 @@ use App\Filament\Resources\Skus\SkuResource;
 use App\Models\Sku;
 use App\Models\User;
 use App\Support\Catalogo;
+use App\Support\PesoSku;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -22,6 +23,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class SkuResourceTest extends TestCase
@@ -187,6 +189,50 @@ class SkuResourceTest extends TestCase
             ->assertHasNoFormErrors();
 
         $this->assertSame('Corregido', $sku->fresh()->nombre);
+    }
+
+    public function test_weight_is_proposed_from_the_content_until_edited_by_hand(): void
+    {
+        Livewire::test(CreateSku::class)
+            ->set('data.nombre', 'Desengrasante')
+            ->set('data.presentacion', 'Galón')
+            ->assertFormSet(['peso_kg' => 3.785])
+            ->set('data.presentacion', 'Caneca 20 L')
+            ->assertFormSet(['peso_kg' => 20.0])
+            ->set('data.nombre', 'Alcohol antiséptico')
+            ->assertFormSet(['peso_kg' => null])
+            ->assertSee('Escriba el peso: es alcohol')
+            ->set('data.peso_kg', 16.2)
+            ->assertDontSee('Escriba el peso: es alcohol')
+            ->set('data.presentacion', 'Galón')
+            ->assertFormSet(['peso_kg' => 16.2]);
+    }
+
+    public function test_editing_offers_the_weight_without_changing_it_alone(): void
+    {
+        $sku = Sku::factory()->create(['peso_kg' => null, 'presentacion' => 'Galón']);
+
+        Livewire::test(EditSku::class, ['record' => $sku->getRouteKey()])
+            ->assertFormSet(['peso_kg' => null])
+            ->callAction(TestAction::make('usarPesoPropuesto')->schemaComponent('avisoPeso'))
+            ->assertFormSet(['peso_kg' => 3.785])
+            ->assertDontSee('Falta el peso');
+    }
+
+    #[DataProvider('presentaciones')]
+    public function test_reads_the_weight_from_the_presentation(string $presentacion, ?float $peso): void
+    {
+        $this->assertSame($peso, PesoSku::proponer('Jabón', $presentacion));
+    }
+
+    /** @return array<string, array{0: string, 1: ?float}> */
+    public static function presentaciones(): array
+    {
+        return collect([
+            'Galón' => 3.785, '5 galones' => 18.925, '1/2 galón' => 1.893, 'Medio galón' => 1.893, '1 1/2 galón' => 5.678,
+            'Galón 4 L' => 4.0, 'Litro' => 1.0, 'Botella 500ml' => 0.5, 'Caja 12 x 500 ml' => 6.0, 'Funda 2,5 kg' => 2.5,
+            'Sobre 250 g' => 0.25, 'Caja x 12' => null, 'Unidad' => null, 'Rollo 20 lonas' => null, '' => null,
+        ])->mapWithKeys(fn (?float $peso, string $texto): array => ["\"{$texto}\"" => [$texto, $peso]])->all();
     }
 
     public function test_turning_a_kit_into_a_product_drops_its_components(): void

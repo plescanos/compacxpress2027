@@ -104,7 +104,7 @@ class ImportLegacySkusTest extends TestCase
         $jabon = Sku::where('legacy_id', 3)->sole();
         $this->assertSame(PrecioPor::Kilo, $jabon->precio_por);
         $this->assertSame(30.0, $jabon->precio());
-        $this->assertNull($jabon->peso());
+        $this->assertSame(20.0, $jabon->peso());
         $this->assertSame(PrecioPor::Litro, Sku::where('legacy_id', 4)->sole()->precio_por);
     }
 

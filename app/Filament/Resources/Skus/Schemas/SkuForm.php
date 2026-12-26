@@ -12,6 +12,7 @@ use App\Filament\Forms\CampoCatalogo;
 use App\Filament\Resources\Skus\Tables\SkusTable;
 use App\Models\Sku;
 use App\Models\SkuComponente;
+use App\Support\PesoSku;
 use BackedEnum;
 use Closure;
 use Filament\Actions\Action;
@@ -26,6 +27,7 @@ use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -56,6 +58,8 @@ class SkuForm
                         TextInput::make('nombre')
                             ->label('Nombre')
                             ->required()
+                            ->live(debounce: 500)
+                            ->afterStateUpdated(fn (Get $get, Set $set, HasSchemas $livewire) => self::proponerPeso($get, $set, $livewire))
                             ->maxLength(255)
                             ->columnSpanFull(),
                         TextInput::make('codigo')
@@ -112,6 +116,8 @@ class SkuForm
                             ->required(),
                         CampoCatalogo::make('presentacion')
                             ->label('Presentación')
+                            ->live()
+                            ->afterStateUpdated(fn (Get $get, Set $set, HasSchemas $livewire) => self::proponerPeso($get, $set, $livewire))
                             ->helperText('Cómo viene: galón, caneca 20 L, caja x 12...'),
                         CampoCatalogo::make('marca')
                             ->label('Marca'),
@@ -192,6 +198,7 @@ class SkuForm
                             ->required()
                             ->native(false)
                             ->live()
+                            ->afterStateUpdated(fn (Get $get, Set $set, HasSchemas $livewire) => self::proponerPeso($get, $set, $livewire))
                             ->visible(fn (Get $get): bool => ! self::esKit($get))
                             ->helperText('Elija kilo o litro si se vende a granel: el sistema multiplica por el contenido.'),
                         TextInput::make('contenido')
@@ -203,6 +210,7 @@ class SkuForm
                             ->suffix(fn (Get $get): string => self::enum(PrecioPor::class, $get('precio_por'))?->abreviatura() ?? '')
                             ->required()
                             ->live(debounce: 500)
+                            ->afterStateUpdated(fn (Get $get, Set $set, HasSchemas $livewire) => self::proponerPeso($get, $set, $livewire))
                             ->visible(fn (Get $get): bool => self::esGranel($get))
                             ->helperText('Cuántos kilos o litros trae.'),
                         TextInput::make('precio_base')
@@ -238,7 +246,7 @@ class SkuForm
                             ->required(fn (string $operation): bool => $operation === 'create')
                             ->live(debounce: 500)
                             ->visible(fn (Get $get): bool => ! self::esKit($get))
-                            ->helperText('Con el envase, porque de aquí sale el costo del transporte.'),
+                            ->helperText('En kilos. De aquí sale el flete. Se propone solo con 1 litro = 1 kilo, menos en el alcohol; puede cambiarlo.'),
                         TextInput::make('pvp_base')
                             ->label('PVP base (opcional)')
                             ->numeric()
@@ -249,8 +257,21 @@ class SkuForm
                             ->helperText('Precio sugerido al consumidor final. No es lo que paga su cliente.'),
                         Aviso::make('Falta el peso')
                             ->key('avisoPeso')
-                            ->description('Sin el peso, el sistema no podrá sumar el transporte en las listas de otras zonas. Escríbalo arriba, en kilos y con el envase.')
-                            ->visible(fn (Get $get, string $operation): bool => $operation === 'edit' && ! self::esKit($get) && blank($get('peso_kg'))),
+                            ->description(fn (Get $get): string => 'Sin el peso, el sistema no podrá sumar el flete. '.(($peso = self::pesoPropuesto($get)) === null
+                                ? 'Escríbalo arriba, en kilos.'
+                                : 'Por su contenido serían '.SkusTable::numero($peso).' kg (1 litro = 1 kilo). Si es correcto, úselo; si no, escríbalo arriba.'))
+                            ->visible(fn (Get $get, string $operation): bool => $operation === 'edit' && self::faltaPeso($get) && ! self::faltaPorAlcohol($get))
+                            ->actions([
+                                Action::make('usarPesoPropuesto')
+                                    ->label(fn (Get $get): string => 'Usar '.SkusTable::numero((float) self::pesoPropuesto($get)).' kg')
+                                    ->button()
+                                    ->visible(fn (Get $get): bool => self::pesoPropuesto($get) !== null)
+                                    ->action(fn (Get $get, Set $set) => $set('peso_kg', self::pesoPropuesto($get))),
+                            ]),
+                        Aviso::make('Escriba el peso: es alcohol')
+                            ->key('avisoAlcohol')
+                            ->description('El alcohol no pesa 1 kilo por litro, así que el sistema no puede calcularlo. Pregunte el peso a la fábrica y escríbalo arriba, en kilos.')
+                            ->visible(fn (Get $get, string $operation): bool => $operation !== 'view' && self::faltaPeso($get) && self::faltaPorAlcohol($get)),
                         Aviso::make('Este precio también cambia el de otros kits')
                             ->key('avisoKits')
                             ->description(fn (?Sku $record): string => 'Al guardar, cambia solo el precio de: '.self::nombres(self::kitsQueSuman($record)).'. Los kits con precio propio no cambian.')
@@ -265,6 +286,49 @@ class SkuForm
                             ->columnSpanFull(),
                     ]),
             ]);
+    }
+
+    /** Al crear, llena el peso con la propuesta, sin pisar uno escrito a mano. Al editar se ofrece con un botón. */
+    private static function proponerPeso(Get $get, Set $set, HasSchemas $livewire): void
+    {
+        if (! property_exists($livewire, 'pesoPropuesto')) {
+            return;
+        }
+
+        $actual = $get('peso_kg');
+
+        if (filled($actual) && (float) $actual !== $livewire->pesoPropuesto) {
+            return;
+        }
+
+        $livewire->pesoPropuesto = self::pesoPropuesto($get);
+        $set('peso_kg', $livewire->pesoPropuesto);
+    }
+
+    private static function pesoPropuesto(Get $get): ?float
+    {
+        return PesoSku::proponer(...self::datosDelPeso($get));
+    }
+
+    private static function faltaPorAlcohol(Get $get): bool
+    {
+        return PesoSku::faltaPorAlcohol(...self::datosDelPeso($get));
+    }
+
+    private static function faltaPeso(Get $get): bool
+    {
+        return ! self::esKit($get) && blank($get('peso_kg'));
+    }
+
+    /** @return array{0: ?string, 1: ?string, 2: PrecioPor, 3: ?float} */
+    private static function datosDelPeso(Get $get): array
+    {
+        return [
+            $get('nombre'),
+            $get('presentacion'),
+            self::enum(PrecioPor::class, $get('precio_por')) ?? PrecioPor::Unidad,
+            is_numeric($get('contenido')) ? (float) $get('contenido') : null,
+        ];
     }
 
     /** El SKU como quedaría con lo escrito hasta ahora, para que el cálculo sea el mismo del modelo. */

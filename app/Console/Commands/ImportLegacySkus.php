@@ -7,6 +7,7 @@ use App\Enums\PrecioPor;
 use App\Enums\TarifaIva;
 use App\Models\Sku;
 use App\Support\Catalogo;
+use App\Support\PesoSku;
 use Illuminate\Console\Command;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\File;
@@ -51,7 +52,7 @@ class ImportLegacySkus extends Command
         $grupos = $this->catalogo('grupo_sku');
         $pesos = $this->catalogo('peso_sku');
 
-        $stats = ['importados' => 0, 'sin_peso' => 0, 'fotos_copiadas' => 0];
+        $stats = ['importados' => 0, 'peso_calculado' => 0, 'sin_peso' => 0, 'fotos_copiadas' => 0];
         $codigos = [];
 
         foreach ($this->legacy('productos')->orderBy('id')->cursor() as $row) {
@@ -60,6 +61,11 @@ class ImportLegacySkus extends Command
             $peso = $this->positivo($pesos->get($row->peso_id)?->multiplo);
             $precioPor = $this->precioPor($row, $categoria);
             $contenido = $precioPor === PrecioPor::Unidad ? null : $this->positivo($presentacion?->volumen_total);
+
+            if ($peso === null) {
+                $peso = PesoSku::proponer($row->nombre_sku, $presentacion?->subcategoria, $precioPor, $contenido);
+                $stats['peso_calculado'] += $peso === null ? 0 : 1;
+            }
 
             $stats['importados']++;
             $stats['sin_peso'] += $peso === null ? 1 : 0;

@@ -51,6 +51,7 @@ Un SKU es lo que se vende: un producto o un kit de varios. Se administran en `/a
 
 - El precio y el peso se leen con `Sku::precio()`, `precioConIva()` y `peso()`, no de las columnas: un kit los calcula desde sus componentes y, si el precio es por kilo o litro, se multiplica por el contenido del envase.
 - Cada kit usa la suma de sus componentes o un precio propio (`skus.precio_kit`). Un kit no puede contener otro kit.
+- El peso va en kilos. `App\Support\PesoSku` lo propone desde el contenido o la presentación con la regla de la fábrica (1 litro = 1 kilo, 1 galón = 3.785 kg), salvo el alcohol, que se escribe a mano. Un peso ya escrito o importado no se cambia.
 - El IVA se guarda como `general` o `cero`. El porcentaje general está en `config/skus.php` (`IVA_GENERAL` en `.env`).
 - Categoría, presentación, marca y grupo son texto, sin tablas aparte: el formulario sugiere los ya usados y permite agregar otros.
 - Las fotos se guardan en `storage/app/public/skus`. Una sola vez por instalación: `php artisan storage:link`.
