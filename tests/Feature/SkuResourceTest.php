@@ -383,4 +383,19 @@ class SkuResourceTest extends TestCase
             ->assertSee(['jabon galon.jpg', 'perdida.jpg', 'skus/esta.jpg'])
             ->assertDontSee('ya cargada.jpg');
     }
+
+    public function test_the_photo_opens_large_for_anyone_who_sees_the_list(): void
+    {
+        Storage::fake(Sku::DISCO_FOTOS)->put('skus/esta.jpg', 'x');
+        $conFoto = Sku::factory()->create(['nombre' => 'Jabón', 'codigo' => 'JB-1', 'foto' => 'skus/esta.jpg']);
+        $sinFoto = Sku::factory()->create(['foto' => 'skus/perdida.jpg']);
+        $this->actingAs(User::factory()->empresa()->create()->assignRole('asesor'));
+
+        Livewire::test(ListSkus::class)
+            ->assertDontSee('perdida.jpg')
+            ->mountAction(TestAction::make('verFoto')->table($conFoto))
+            ->assertMountedActionModalSee(['Jabón', 'JB-1'])
+            ->assertMountedActionModalSeeHtml('alt="Foto de Jabón"');
+        $this->assertNull($sinFoto->urlFoto());
+    }
 }

@@ -3,21 +3,26 @@
 namespace App\Filament\Resources\Skus\Tables;
 
 use App\Enums\EstadoSku;
+use App\Filament\Resources\Skus\SkuResource;
 use App\Models\Etiqueta;
 use App\Models\Presentacion;
 use App\Models\Sku;
 use App\Models\User;
 use App\Support\Catalogo;
+use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Support\Colors\Color;
+use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Js;
 use Illuminate\Support\Str;
 
 class SkusTable
@@ -30,11 +35,17 @@ class SkusTable
                     ->label('Foto')
                     ->disk(Sku::DISCO_FOTOS)
                     ->checkFileExistence(false)
-                    ->state(fn (Sku $record): ?string => User::veAvisosDeIt() && $record->fotoFaltante() !== null ? null : $record->foto)
+                    ->state(fn (Sku $record): ?string => $record->fotoFaltante() === null ? $record->foto : null)
                     ->placeholder(fn (Sku $record): ?string => User::veAvisosDeIt() ? $record->fotoFaltante() : null)
                     ->extraAttributes(['style' => 'width: max-content; max-width: 10rem; white-space: normal; overflow-wrap: anywhere'])
                     ->square()
-                    ->imageSize(40),
+                    ->imageSize(56)
+                    ->alt(fn (Sku $record): string => "Ampliar la foto de {$record->nombre}")
+                    ->extraImgAttributes(fn (Sku $record): array => ['style' => 'cursor: zoom-in', 'x-tooltip' => self::vistaPrevia($record)])
+                    ->action(self::verFoto())
+                    // Sin foto no hay qué ampliar: la celda abre el SKU, como el resto de la fila.
+                    ->url(fn (Sku $record): ?string => $record->urlFoto() === null && auth()->user()->can('update', $record) ? SkuResource::getUrl('edit', ['record' => $record]) : null)
+                    ->disabledClick(fn (Sku $record): bool => $record->urlFoto() === null && auth()->user()->cannot('update', $record)),
                 TextColumn::make('codigo')
                     ->label('Código')
                     ->searchable()
@@ -138,6 +149,26 @@ class SkusTable
             ->emptyStateIcon(Heroicon::OutlinedCube)
             ->emptyStateHeading('Todavía no hay SKU')
             ->emptyStateDescription('Cree el primero con "Crear SKU" o traiga todos juntos con "Cargar SKU".');
+    }
+
+    /** La foto en grande: con clic, con el dedo o con el teclado. */
+    private static function verFoto(): Action
+    {
+        return Action::make('verFoto')
+            ->modalHeading(fn (Sku $record): string => $record->nombre)
+            ->modalDescription(fn (Sku $record): string => implode(' · ', array_filter([$record->codigo, $record->datosPresentacion?->nombre])))
+            ->modalContent(fn (Sku $record): View => view('filament.skus.foto', ['sku' => $record]))
+            ->modalWidth(Width::TwoExtraLarge)
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel('Cerrar');
+    }
+
+    /** Foto mediana al pasar el mouse, a la izquierda para no tapar los datos de la fila. En pantallas táctiles no sale: ahí se toca para verla en grande. */
+    private static function vistaPrevia(Sku $sku): string
+    {
+        $imagen = Js::from('<img src="'.e($sku->urlFoto()).'" alt="" style="width: 16rem; height: 16rem; object-fit: contain">');
+
+        return "{ content: {$imagen}, allowHTML: true, theme: \$store.theme, placement: 'left', delay: [150, 0], touch: false }";
     }
 
     /** @return array<string, string> */

@@ -256,6 +256,12 @@ class Sku extends Model
         return PesoSku::volumen($this->peso_kg === null ? null : (float) $this->peso_kg);
     }
 
+    /** Null si no tiene foto o el archivo no está. */
+    public function urlFoto(): ?string
+    {
+        return filled($this->foto) && $this->fotoFaltante() === null ? Storage::disk(self::DISCO_FOTOS)->url($this->foto) : null;
+    }
+
     /** Nombre del archivo de foto que le corresponde, si la foto no está en el disco. */
     public function fotoFaltante(): ?string
     {
