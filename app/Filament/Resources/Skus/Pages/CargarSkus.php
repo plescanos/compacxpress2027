@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Skus\Pages;
 
 use App\Filament\Forms\Aviso;
+use App\Filament\Resources\Skus\Pages\Concerns\DecideTextos;
 use App\Filament\Resources\Skus\Schemas\SkuForm;
 use App\Filament\Resources\Skus\SkuResource;
 use App\Models\Sku;
@@ -41,6 +42,8 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  */
 class CargarSkus extends Page
 {
+    use DecideTextos;
+
     /** Filas que se muestran de cada lista, para que un archivo con muchos errores no bloquee la pantalla. */
     private const MAXIMO_FILAS = 100;
 
@@ -247,6 +250,16 @@ class CargarSkus extends Page
             });
     }
 
+    protected function textosPorDecidir(): array
+    {
+        return $this->cargado ? [] : $this->resultado['textos'] ?? [];
+    }
+
+    protected function alDecidirTexto(): void
+    {
+        $this->repetirRevision();
+    }
+
     /** @return array<string, mixed>|null */
     private function sinDiferencial(mixed $fila): ?array
     {
@@ -420,6 +433,7 @@ class CargarSkus extends Page
 
         return [
             'totales' => $importador->totales,
+            'textos' => $importador->textos->encontrados(),
             'etiquetadas' => $esIt ? $importador->etiquetadas : [],
             'tablasQueFaltan' => $importador->tablasQueFaltan,
             'enlaces' => array_map(fn (int $id): string => SkuResource::getUrl('edit', ['record' => $id]), auth()->user()->can('create', Sku::class) ? $importador->existentes : []),

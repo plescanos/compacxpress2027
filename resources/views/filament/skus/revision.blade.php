@@ -60,6 +60,14 @@
         @endforeach
     </div>
 
+    @if (filled($resultado['textos'] ?? null))
+        <div class="carga-destacado">
+            <h3>{{ $cargado ? 'Textos con símbolos dañados' : '¿Reparamos estos textos?' }} ({{ count($resultado['textos']) }})</h3>
+            <p>{{ $cargado ? 'Se guardaron como dice la columna "Quedará".' : 'Su archivo trae símbolos dañados. Al cargar se guardarán como dice la columna "Quedará". Si alguno no está bien, cámbielo o elija "No reparar". Si un SKU ya guardado tiene bien un texto al que aquí le faltan letras, conserva el suyo.' }}</p>
+            @include('filament.skus.textos', ['textos' => $resultado['textos'], 'botones' => ! $cargado])
+        </div>
+    @endif
+
     @if (($totales['sin_precio'] ?? 0) > 0)
         <p>Los SKU sin precio se guardan, pero no se podrán vender hasta que lo tengan. Puede ponerlo en cada uno o cargar un archivo con las columnas codigo y pvp (con IVA incluido).</p>
     @endif

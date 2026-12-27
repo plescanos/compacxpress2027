@@ -6,6 +6,7 @@ use App\Filament\Resources\Skus\Pages\CargarSkus;
 use App\Filament\Resources\Skus\Pages\CreateSku;
 use App\Filament\Resources\Skus\Pages\EditSku;
 use App\Filament\Resources\Skus\Pages\ListSkus;
+use App\Filament\Resources\Skus\Pages\RepararTextos;
 use App\Filament\Resources\Skus\Pages\ViewSku;
 use App\Filament\Resources\Skus\Schemas\SkuForm;
 use App\Filament\Resources\Skus\Tables\SkusTable;
@@ -67,6 +68,7 @@ class SkuResource extends Resource
             'index' => ListSkus::route('/'),
             'create' => CreateSku::route('/create'),
             'cargar' => CargarSkus::route('/cargar'),
+            'reparar-textos' => RepararTextos::route('/reparar-textos'),
             'view' => ViewSku::route('/{record}'),
             'edit' => EditSku::route('/{record}/edit'),
         ];

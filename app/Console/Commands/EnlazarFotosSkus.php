@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Sku;
 use App\Support\LectorTabla;
+use App\Support\TextoDanado;
 use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\File;
@@ -126,10 +127,10 @@ class EnlazarFotosSkus extends Command
             ?? ($archivos->count() === 1 ? $archivos->first() : null);
     }
 
-    /** Sin mayúsculas, tildes ni espacios de más. macOS guarda las tildes separadas de su letra. */
+    /** Sin mayúsculas, tildes, espacios de más ni símbolos dañados ("limÃ³n.jpg"). macOS guarda las tildes separadas de su letra. */
     private function clave(string $nombre): string
     {
-        return Str::lower(Str::squish(Str::ascii(Normalizer::normalize($nombre, Normalizer::FORM_C) ?: $nombre)));
+        return Str::lower(Str::squish(Str::ascii(TextoDanado::reparar(Normalizer::normalize($nombre, Normalizer::FORM_C) ?: $nombre))));
     }
 
     private function sinExtension(string $nombre): string

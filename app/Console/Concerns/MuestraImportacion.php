@@ -22,6 +22,10 @@ trait MuestraImportacion
             $this->warn('Observaciones. Se guardan, pero conviene revisarlas:');
             $this->table(['Fila', 'Código', 'Observación'], $importador->avisos);
         }
+        if (($textos = $importador->textos->encontrados()) !== []) {
+            $this->warn('Textos con símbolos dañados. Los que dicen "perdido" se corrigen en la pantalla "Reparar textos":');
+            $this->table(['Dónde', 'Antes', 'Queda', 'Estado'], array_map(fn (array $texto): array => [$texto['donde'], $texto['original'], $texto['reparado'], $texto['estado']], $textos));
+        }
         if ($importador->volumenesPorRevisar !== []) {
             $this->warn('Volumen por revisar:');
             $this->table(['Fila', 'Código', 'Observación'], $importador->volumenesPorRevisar);

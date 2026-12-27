@@ -36,6 +36,7 @@ class EnlazarFotosSkusTest extends TestCase
         $compartida = Sku::factory()->create(['foto_archivo' => '1 (002).jpg']);
         $parecida = Sku::factory()->create(['foto_archivo' => 'jabón galon.jpg']);
         $otraExtension = Sku::factory()->create(['foto_archivo' => 'cloro.png']);
+        $conSimbolos = Sku::factory()->create(['foto_archivo' => 'jabÃ³n galon.jpg']);
         $propia = Sku::factory()->create(['foto' => 'skus/propia.jpg', 'foto_archivo' => 'sobra2.jpg']);
         $falta = Sku::factory()->create(['codigo' => 'FALTA-1', 'foto_archivo' => 'no-esta.jpg']);
         $dudosa = Sku::factory()->create(['foto_archivo' => 'tapa.png']);
@@ -47,7 +48,7 @@ class EnlazarFotosSkusTest extends TestCase
             ->expectsOutputToContain('tapa.jpg o tapa.webp')
             ->assertSuccessful();
 
-        foreach ([$exacta, $compartida, $parecida, $otraExtension] as $sku) {
+        foreach ([$exacta, $compartida, $parecida, $otraExtension, $conSimbolos] as $sku) {
             $this->assertNotNull($sku->refresh()->foto);
             $this->assertNull($sku->fotoFaltante());
         }

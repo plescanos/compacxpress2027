@@ -48,6 +48,12 @@ final class ImportadorSkus
         'foto' => ['foto', 'img_file'],
     ];
 
+    /** Columnas de las tablas antiguas que tienen texto. */
+    private const TEXTOS_DE_TABLAS = ['categoria', 'subcategoria', 'marca', 'nombre_grupo'];
+
+    /** Datos del SKU que son texto: se reparan si traen símbolos dañados. El código no, porque es lo que identifica al SKU. */
+    private const TEXTOS = ['nombre', 'descripcion', 'categoria', 'presentacion', 'marca', 'grupo', 'caracteristicas', 'etiquetas'];
+
     /** @var array{nuevos: int, actualizados: int, sin_cambios: int, con_error: int, codigos_repetidos: int, nombres_repetidos: int, sin_precio: int, peso_calculado: int, sin_peso: int, fotos_copiadas: int} */
     public array $totales = ['nuevos' => 0, 'actualizados' => 0, 'sin_cambios' => 0, 'con_error' => 0, 'codigos_repetidos' => 0, 'nombres_repetidos' => 0, 'sin_precio' => 0, 'peso_calculado' => 0, 'sin_peso' => 0, 'fotos_copiadas' => 0];
 
@@ -74,6 +80,9 @@ final class ImportadorSkus
 
     /** @var array<int|string, array{nombre: string, presentacion: ?string, marca: ?string, peso_kg: ?float, caracteristicas: list<array{nombre: string, valor: string}>}> fila de => lo que tiene, para agregarle un diferencial */
     public array $sinDiferencial = [];
+
+    /** Textos del archivo con símbolos dañados y cómo quedan. */
+    public readonly ReparadorTextos $textos;
 
     /** @var array<int|string, array<string, mixed>> fila => código y nombre que trae el archivo y, si se entendió, lo demás de resumen() */
     public array $leidas = [];
@@ -106,7 +115,16 @@ final class ImportadorSkus
      * @param  array<string, Collection<int|string, array<string, mixed>>>  $catalogos  tablas antiguas por id: categoria_productos, subcategoria_productos, marca, status_producto, grupo_sku y peso_sku
      * @param  array<int|string, array<string, string>>  $correcciones  fila => lo que reemplaza a lo del archivo
      */
-    public function __construct(private array $catalogos = [], private ?string $carpetaFotos = null, private bool $copiarFotos = true, private array $correcciones = []) {}
+    public function __construct(private array $catalogos = [], private ?string $carpetaFotos = null, private bool $copiarFotos = true, private array $correcciones = [])
+    {
+        $this->textos = new ReparadorTextos;
+        $this->catalogos = array_map(
+            fn (Collection $filas, string $tabla): Collection => $filas->map(fn (array $fila): array => $this->textos->fila($fila, self::TEXTOS_DE_TABLAS, "tabla {$tabla}")),
+            $catalogos,
+            array_keys($catalogos),
+        );
+        $this->catalogos = array_combine(array_keys($catalogos), $this->catalogos);
+    }
 
     /**
      * Categorías y presentaciones de las tablas antiguas: crea las que falten y completa las demás, sin cambiar su orden.
@@ -116,7 +134,10 @@ final class ImportadorSkus
      */
     public static function cargarCatalogos(iterable $categorias, iterable $presentaciones): void
     {
+        $textos = new ReparadorTextos;
+
         foreach ($categorias as $fila) {
+            $fila = $textos->fila($fila, self::TEXTOS_DE_TABLAS, '');
             self::guardarCatalogo(Categoria::class, $fila, $fila['categoria'] ?? null, [
                 'slug' => $fila['slug'] ?? null,
                 'orden' => $fila['orden'] ?? null,
@@ -126,6 +147,7 @@ final class ImportadorSkus
         }
 
         foreach ($presentaciones as $fila) {
+            $fila = $textos->fila($fila, self::TEXTOS_DE_TABLAS, '');
             $contenido = self::contenidoAntiguo($fila);
 
             // Las que no son un tamaño ni están registradas ("Saco" sí lo está) pasan a etiquetas de cada SKU.
@@ -183,6 +205,12 @@ final class ImportadorSkus
         $registro->save();
     }
 
+    /** Con los símbolos reparados: "limÃ³n" guardado y "limón" en el archivo son el mismo nombre. */
+    private function claveDeNombre(?string $nombre): string
+    {
+        return Catalogo::slug($this->textos->resolver((string) $nombre));
+    }
+
     private function indexarNombres(): void
     {
         if ($this->porNombre !== null) {
@@ -192,7 +220,7 @@ final class ImportadorSkus
         $this->porNombre = [];
 
         foreach (Sku::query()->get() as $sku) {
-            $this->porNombre[Catalogo::slug($sku->nombre)][$sku->id] = [$sku->codigo, Diferencial::deSku($sku)];
+            $this->porNombre[$this->claveDeNombre($sku->nombre)][$sku->id] = [$sku->codigo, Diferencial::deSku($sku)];
             $this->previos[$sku->id] = true;
         }
     }
@@ -206,7 +234,7 @@ final class ImportadorSkus
     private function esIdentico(int|string $numero, Sku $sku, array $diferencial): bool
     {
         $nombre = Catalogo::slug($sku->nombre);
-        $anterior = $sku->exists ? Catalogo::slug($sku->getOriginal('nombre')) : null;
+        $anterior = $sku->exists ? $this->claveDeNombre($sku->getOriginal('nombre')) : null;
 
         if ($anterior === $nombre && ($this->porNombre[$nombre][$sku->id][1] ?? null) === $diferencial) {
             return false;
@@ -256,7 +284,7 @@ final class ImportadorSkus
         }
 
         // Al subir otra vez el mismo Excel, ese código ya es de este mismo SKU.
-        if (Catalogo::slug($nombreAnterior) === Catalogo::slug($sku->nombre) && Diferencial::deSku(Sku::query()->findOrFail($sku->id)) === $diferencial) {
+        if ($this->claveDeNombre($nombreAnterior) === Catalogo::slug($sku->nombre) && Diferencial::deSku(Sku::query()->findOrFail($sku->id)) === $diferencial) {
             return false;
         }
 
@@ -314,9 +342,23 @@ final class ImportadorSkus
         ];
     }
 
+    /**
+     * La fila con sus textos reparados.
+     *
+     * @param  array<string, mixed>  $fila
+     * @return array<string, mixed>
+     */
+    public function reparada(int|string $numero, array $fila): array
+    {
+        $columnas = array_merge(['subcategoria'], ...array_values(array_intersect_key(self::COLUMNAS, array_flip(self::TEXTOS))));
+
+        return $this->textos->fila($fila, $columnas, is_int($numero) ? "fila {$numero}" : $numero);
+    }
+
     /** @param  array<string, mixed>  $fila */
     public function importar(int|string $numero, array $fila): void
     {
+        $fila = $this->reparada($numero, $fila);
         $identidad = $this->identidad($fila);
         $this->leidas[$numero] = ['codigo' => $identidad['codigo'], 'nombre' => $identidad['nombre']];
         $fila = [...$fila, ...$this->correcciones[$numero] ?? []];
@@ -341,7 +383,8 @@ final class ImportadorSkus
         $precioAnterior = $sku->precioConIva();
         $nombreAnterior = $sku->nombre;
         $porId = ! $nuevo && isset($datos['legacy_id']) && $sku->legacy_id === $datos['legacy_id'];
-        $sku->fill($datos);
+        // Un texto con letras perdidas no reemplaza a uno ya guardado, que pudo corregirse a mano.
+        $sku->fill(array_filter($datos, fn (mixed $valor, string $campo): bool => $nuevo || ! is_string($valor) || blank($sku->{$campo}) || ! $this->textos->estaPerdido($valor), ARRAY_FILTER_USE_BOTH));
 
         if ($sku->peso_kg === null) {
             $sku->peso_kg = PesoSku::proponer($sku->presentacion, $sku->precio_por, $sku->contenido === null ? null : (float) $sku->contenido)
@@ -370,7 +413,7 @@ final class ImportadorSkus
         $sku->save();
         $this->porNombre[Catalogo::slug($sku->nombre)][$sku->id] = [$sku->codigo, $diferencial];
 
-        if (! $nuevo && ! $porId && Catalogo::slug($nombreAnterior) !== Catalogo::slug($sku->nombre)) {
+        if (! $nuevo && ! $porId && $this->claveDeNombre($nombreAnterior) !== Catalogo::slug($sku->nombre)) {
             $this->cambiosDeNombre[] = [$numero, $sku->codigo, $nombreAnterior, $sku->nombre];
             $this->existentes[$numero] = $sku->id;
         }

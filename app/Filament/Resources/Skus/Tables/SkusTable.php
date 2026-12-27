@@ -22,6 +22,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Js;
 use Illuminate\Support\Str;
 
@@ -30,6 +31,11 @@ class SkusTable
     public static function configure(Table $table): Table
     {
         return $table
+            ->description(new HtmlString(<<<'HTML'
+                <style>.ayuda-toque { display: none } @media (hover: none) { .ayuda-mouse { display: none } .ayuda-toque { display: inline } }</style>
+                <span class="ayuda-mouse">Pase el mouse sobre una foto para ampliarla y haga clic para verla en grande.</span>
+                <span class="ayuda-toque">Toque una foto para verla en grande.</span>
+                HTML))
             ->columns([
                 ImageColumn::make('foto')
                     ->label('Foto')

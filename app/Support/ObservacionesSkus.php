@@ -155,7 +155,8 @@ final class ObservacionesSkus
         $vistos = [];
 
         foreach (LectorTabla::leer($productos) as $numero => $fila) {
-            $actual = $importador->identidad($fila);
+            $delArchivo = $importador->identidad($fila);
+            $actual = $importador->identidad($importador->reparada($numero, $fila));
             $esPrimero = ! isset($vistos[$actual['codigo']]);
             $vistos[$actual['codigo']] = true;
 
@@ -165,7 +166,7 @@ final class ObservacionesSkus
 
             [$codigo, $nombre, $nuevos] = $cambios[$numero];
 
-            if ($codigo !== $actual['codigo'] || ($actual['nombre'] !== '' && $nombre !== Catalogo::slug($actual['nombre']))) {
+            if ($codigo !== $actual['codigo'] || ($actual['nombre'] !== '' && ! in_array($nombre, [Catalogo::slug($actual['nombre']), Catalogo::slug($delArchivo['nombre']), Catalogo::slug(TextoDanado::reparar($delArchivo['nombre']))], true))) {
                 break;
             }
 
@@ -177,7 +178,7 @@ final class ObservacionesSkus
                 // Sin id antiguo, el SKU ya guardado solo se reconoce por el código que tenía.
                 $guardado = Sku::query()->where('codigo', $codigo)->first();
 
-                if ($guardado !== null && ($nombre === '' || Catalogo::slug($guardado->nombre) === $nombre)) {
+                if ($guardado !== null && ($nombre === '' || Catalogo::slug($importador->textos->resolver($guardado->nombre)) === $nombre)) {
                     $nuevos['sku_id'] = (string) $guardado->id;
                 }
             }
