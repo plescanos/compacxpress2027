@@ -7,9 +7,12 @@ use App\Enums\PrecioPor;
 use App\Enums\TarifaIva;
 use App\Filament\Forms\Aviso;
 use App\Filament\Forms\CampoCatalogo;
+use App\Filament\Resources\Skus\SkuResource;
 use App\Filament\Resources\Skus\Tables\SkusTable;
 use App\Models\Etiqueta;
 use App\Models\Sku;
+use App\Support\Catalogo;
+use App\Support\Diferencial;
 use App\Support\PesoSku;
 use BackedEnum;
 use Closure;
@@ -20,11 +23,13 @@ use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Callout;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Width;
 use Illuminate\Database\Eloquent\Builder;
 
 class SkuForm
@@ -43,7 +48,54 @@ class SkuForm
                             ->label('Nombre')
                             ->required()
                             ->maxLength(255)
+                            ->live(onBlur: true)
+                            ->rule(fn (Get $get, ?Sku $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get, $record): void {
+                                if (($error = self::nombreSinDiferencial($get, $record)) !== null) {
+                                    $fail($error);
+                                }
+                            })
+                            ->helperText('Puede repetirse solo si algo distingue al SKU: presentación, peso, a granel, marca o etiqueta.')
                             ->columnSpanFull(),
+                        Aviso::make('Nombre repetido')
+                            ->key('avisoNombreRepetido')
+                            ->danger()
+                            ->description(fn (Get $get, ?Sku $record): ?string => self::nombreSinDiferencial($get, $record))
+                            ->visible(fn (Get $get, ?Sku $record, string $operation): bool => $operation !== 'view' && self::identico($get, $record) !== null)
+                            ->actions([
+                                Action::make('agregarDiferencial')
+                                    ->label('Agregar un diferencial')
+                                    ->button()
+                                    ->modalHeading('Agregar un diferencial')
+                                    ->modalDescription('Cambie al menos un dato para distinguirlo del otro SKU.')
+                                    ->modalSubmitActionLabel('Usar estos datos')
+                                    ->fillForm(fn (Get $get): array => collect(['nombre', 'presentacion', 'peso_kg', 'marca', 'etiquetas'])->mapWithKeys(fn (string $campo): array => [$campo => $get($campo)])->all())
+                                    ->schema(self::camposDelDiferencial())
+                                    ->action(function (array $data, Get $get, Set $set, HasSchemas $livewire): void {
+                                        $pesoAnterior = $get('peso_kg');
+
+                                        foreach ($data as $campo => $valor) {
+                                            $set($campo, $valor);
+                                        }
+                                        if ((string) $data['peso_kg'] === (string) $pesoAnterior) {
+                                            self::proponerPeso($get, $set, $livewire);
+                                        }
+
+                                        $livewire->resetErrorBag('data.nombre');
+                                    }),
+                                // En otra pestaña, para no perder lo que ya se escribió.
+                                Action::make('editarSkuConMismoNombre')
+                                    ->label('Editar el SKU que ya lo tiene')
+                                    ->button()
+                                    ->color('gray')
+                                    ->url(fn (Get $get, ?Sku $record): ?string => ($otro = self::identico($get, $record)) === null ? null : SkuResource::getUrl('edit', ['record' => $otro]))
+                                    ->openUrlInNewTab(),
+                            ]),
+                        Callout::make('Mismo nombre, con diferencial')
+                            ->key('avisoDiferencial')
+                            ->info()
+                            ->columnSpanFull()
+                            ->description(fn (Get $get, ?Sku $record): ?string => self::diferencias($get, $record))
+                            ->visible(fn (Get $get, ?Sku $record, string $operation): bool => $operation !== 'view' && self::identico($get, $record) === null && self::diferencias($get, $record) !== null),
                         TextInput::make('codigo')
                             ->label('Código')
                             ->required()
@@ -73,12 +125,51 @@ class SkuForm
                             ->native(false)
                             ->live()
                             ->helperText('Uno inactivo no se podrá pedir en órdenes nuevas.'),
+                        Aviso::make('Código repetido')
+                            ->key('avisoCodigoRepetido')
+                            ->danger()
+                            ->description(fn (Get $get, ?Sku $record): ?string => self::codigoRepetido($get('codigo'), $record))
+                            ->visible(fn (Get $get, ?Sku $record, string $operation): bool => $operation !== 'view' && self::duenioDelCodigo($get('codigo'), $record) !== null)
+                            ->actions([
+                                Action::make('usarCodigoLibre')
+                                    ->label(fn (Get $get): string => 'Usar '.Sku::siguienteCodigo((string) $get('codigo')))
+                                    ->button()
+                                    ->action(fn (Get $get, Set $set, HasSchemas $livewire) => self::cambiarCodigo(Sku::siguienteCodigo((string) $get('codigo')), $set, $livewire)),
+                                Action::make('escribirOtroCodigo')
+                                    ->label('Escribir otro código')
+                                    ->button()
+                                    ->color('gray')
+                                    ->modalHeading('Escribir otro código')
+                                    ->modalSubmitActionLabel('Usar este código')
+                                    ->modalWidth(Width::Medium)
+                                    ->fillForm(fn (Get $get): array => ['nuevo' => $get('codigo')])
+                                    ->schema(fn (?Sku $record): array => [
+                                        TextInput::make('nuevo')
+                                            ->label('Código')
+                                            ->required()
+                                            ->maxLength(45)
+                                            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail) use ($record): void {
+                                                if (($error = self::codigoRepetido($value, $record)) !== null) {
+                                                    $fail($error);
+                                                }
+                                            }),
+                                    ])
+                                    ->action(fn (array $data, Set $set, HasSchemas $livewire) => self::cambiarCodigo($data['nuevo'], $set, $livewire)),
+                                // En otra pestaña, para no perder lo que ya se escribió.
+                                Action::make('editarSkuRepetido')
+                                    ->label('Editar el SKU que ya lo tiene')
+                                    ->button()
+                                    ->color('gray')
+                                    ->url(fn (Get $get, ?Sku $record): ?string => ($otro = self::duenioDelCodigo($get('codigo'), $record)) === null ? null : SkuResource::getUrl('edit', ['record' => $otro]))
+                                    ->openUrlInNewTab(),
+                            ]),
                         Aviso::make('Está cambiando el código de este SKU')
                             ->key('avisoCodigoSku')
                             ->description(fn (?Sku $record): string => "Antes era {$record?->codigo}. Si el anterior ya consta en facturas u otros documentos, conviene mantenerlo.")
                             ->visible(fn (Get $get, ?Sku $record): bool => $record !== null
                                 && filled($get('codigo'))
-                                && Sku::normalizarCodigo($get('codigo')) !== $record->codigo)
+                                && Sku::normalizarCodigo($get('codigo')) !== $record->codigo
+                                && self::duenioDelCodigo($get('codigo'), $record) === null)
                             ->actions([
                                 Action::make('mantenerCodigoSku')
                                     ->label(fn (?Sku $record): string => "Volver a {$record?->codigo}")
@@ -97,13 +188,15 @@ class SkuForm
                             ->afterStateUpdated(fn (Get $get, Set $set, HasSchemas $livewire) => self::proponerPeso($get, $set, $livewire))
                             ->helperText('Cómo viene: galón, caneca 20 L, caja x 12...'),
                         CampoCatalogo::make('marca')
-                            ->label('Marca'),
+                            ->label('Marca')
+                            ->live(),
                         CampoCatalogo::make('grupo')
                             ->label('Grupo')
                             ->helperText('Opcional. Reúne varias categorías.'),
                         TagsInput::make('etiquetas')
                             ->label('Etiquetas')
                             ->placeholder('Escriba una y presione Enter')
+                            ->live()
                             ->suggestions(fn (): array => array_values(Etiqueta::enUso()))
                             ->splitKeys([','])
                             ->nestedRecursiveRules(['max:'.Etiqueta::LARGO_MAXIMO])
@@ -282,14 +375,102 @@ class SkuForm
 
     private static function codigoRepetido(?string $codigo, ?Sku $record): ?string
     {
+        $otro = self::duenioDelCodigo($codigo, $record);
+
+        return $otro === null ? null : "El código {$otro->codigo} ya es de \"{$otro->nombre}\" ({$otro->estado->value}). Use otro o edite ese SKU.";
+    }
+
+    /**
+     * Lo que puede distinguir a dos SKU con el mismo nombre. Se usa en el aviso del formulario y en la revisión de la carga.
+     *
+     * @return array<Component>
+     */
+    public static function camposDelDiferencial(): array
+    {
+        return [
+            TextInput::make('nombre')
+                ->label('Nombre')
+                ->required()
+                ->maxLength(255),
+            CampoCatalogo::make('presentacion')
+                ->label('Presentación')
+                ->helperText('Tamaño, empaque, sellado o dispensador: 20Kg. Sellado, Caja x 12...'),
+            TextInput::make('peso_kg')
+                ->label('Volumen para el flete')
+                ->numeric()
+                ->minValue(0)
+                ->maxValue(9999999.999),
+            CampoCatalogo::make('marca')
+                ->label('Marca'),
+            TagsInput::make('etiquetas')
+                ->label('Etiquetas')
+                ->placeholder('Escriba una y presione Enter')
+                ->suggestions(fn (): array => array_values(Etiqueta::enUso()))
+                ->splitKeys([','])
+                ->nestedRecursiveRules(['max:'.Etiqueta::LARGO_MAXIMO]),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private static function datosDelDiferencial(Get $get): array
+    {
+        return Diferencial::datos(
+            $get('presentacion'),
+            is_numeric($get('peso_kg')) ? (float) $get('peso_kg') : null,
+            self::enum(PrecioPor::class, $get('precio_por')),
+            $get('marca'),
+            $get('etiquetas') ?? [],
+        );
+    }
+
+    /** Otro SKU que se llama igual y no se distingue en nada. Al editar, uno que ya estaba así se deja guardar. */
+    private static function identico(Get $get, ?Sku $record): ?Sku
+    {
+        $datos = self::datosDelDiferencial($get);
+
+        if ($record !== null && Catalogo::slug((string) $get('nombre')) === Catalogo::slug($record->nombre) && $datos === Diferencial::deSku($record)) {
+            return null;
+        }
+
+        return Sku::conNombre($get('nombre'), $record)->first(fn (Sku $otro): bool => Diferencial::entre($datos, Diferencial::deSku($otro)) === []);
+    }
+
+    private static function nombreSinDiferencial(Get $get, ?Sku $record): ?string
+    {
+        $otro = self::identico($get, $record);
+
+        return $otro === null ? null : "El nombre \"{$otro->nombre}\" ya es de {$otro->codigo} (".implode(', ', array_filter([$otro->datosPresentacion?->nombre, $otro->estado->value])).') y nada los distingue. Agregue un diferencial: presentación, peso, a granel, marca o etiqueta.';
+    }
+
+    /** Con qué SKU comparte el nombre y qué los distingue. */
+    private static function diferencias(Get $get, ?Sku $record): ?string
+    {
+        $otros = Sku::conNombre($get('nombre'), $record);
+        $datos = self::datosDelDiferencial($get);
+
+        $frases = $otros->take(3)
+            ->map(fn (Sku $otro): array => [$otro->codigo, Diferencial::entre($datos, Diferencial::deSku($otro))])
+            ->reject(fn (array $par): bool => $par[1] === [])
+            ->map(fn (array $par): string => "Se distingue de {$par[0]} por: ".implode(', ', $par[1]).'.');
+
+        return $frases->isEmpty() ? null : $frases->implode(' ').($otros->count() > 3 ? ' Y hay '.($otros->count() - 3).' más con este nombre.' : '');
+    }
+
+    private static function cambiarCodigo(string $codigo, Set $set, HasSchemas $livewire): void
+    {
+        $set('codigo', Sku::normalizarCodigo($codigo));
+        $livewire->resetErrorBag('data.codigo');
+    }
+
+    /** El otro SKU que ya tiene ese código. */
+    private static function duenioDelCodigo(?string $codigo, ?Sku $record): ?Sku
+    {
         $codigo = Sku::normalizarCodigo($codigo);
 
-        $otro = $codigo === null ? null : Sku::query()
+        return $codigo === null ? null : Sku::query()
             ->where('codigo', $codigo)
             ->when($record, fn (Builder $query, Sku $record): Builder => $query->whereKeyNot($record->getKey()))
             ->first();
-
-        return $otro === null ? null : "El código {$codigo} ya es de \"{$otro->nombre}\" ({$otro->estado->value}). Use otro o edite ese SKU.";
     }
 
     private static function esGranel(Get $get): bool

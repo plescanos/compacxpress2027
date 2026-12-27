@@ -47,8 +47,8 @@ final class ImportadorSkus
         'foto' => ['foto', 'img_file'],
     ];
 
-    /** @var array{nuevos: int, actualizados: int, sin_cambios: int, con_error: int, sin_precio: int, peso_calculado: int, sin_peso: int, fotos_copiadas: int} */
-    public array $totales = ['nuevos' => 0, 'actualizados' => 0, 'sin_cambios' => 0, 'con_error' => 0, 'sin_precio' => 0, 'peso_calculado' => 0, 'sin_peso' => 0, 'fotos_copiadas' => 0];
+    /** @var array{nuevos: int, actualizados: int, sin_cambios: int, con_error: int, codigos_repetidos: int, nombres_repetidos: int, sin_precio: int, peso_calculado: int, sin_peso: int, fotos_copiadas: int} */
+    public array $totales = ['nuevos' => 0, 'actualizados' => 0, 'sin_cambios' => 0, 'con_error' => 0, 'codigos_repetidos' => 0, 'nombres_repetidos' => 0, 'sin_precio' => 0, 'peso_calculado' => 0, 'sin_peso' => 0, 'fotos_copiadas' => 0];
 
     /** @var list<array{0: int|string, 1: string, 2: string}> fila, código y motivo de las que no se guardaron */
     public array $errores = [];
@@ -62,6 +62,27 @@ final class ImportadorSkus
     /** @var array<string, int> subcategorías antiguas que no son un tamaño y pasan a etiqueta => SKU que las tenían */
     public array $etiquetadas = [];
 
+    /** @var list<array{0: int|string, 1: string, 2: string}> de los errores, los que se arreglan con otro código */
+    public array $codigosPorCorregir = [];
+
+    /** @var list<array{0: int|string, 1: string, 2: string, 3: string}> fila, código, nombre y código del otro SKU que se llama igual y no se distingue en nada; no se guardan */
+    public array $nombresRepetidos = [];
+
+    /** @var array<int|string, int> fila => SKU que ya existía antes de la carga y tiene ese código o ese nombre */
+    public array $existentes = [];
+
+    /** @var array<int|string, array{nombre: string, presentacion: ?string, marca: ?string, peso_kg: ?float, etiquetas: list<string>}> fila de => lo que tiene, para agregarle un diferencial */
+    public array $sinDiferencial = [];
+
+    /** @var array<string, array<int, array{0: string, 1: array<string, mixed>}>>|null nombre => código y datos de Diferencial de cada SKU que lo tiene, por id */
+    private ?array $porNombre = null;
+
+    /** @var array<int, true> SKU que ya existían antes de la carga */
+    private array $previos = [];
+
+    /** @var list<array{0: int|string, 1: string, 2: string, 3: string}> fila, código, nombre actual y nombre del archivo: quizá el código es de otro SKU */
+    public array $cambiosDeNombre = [];
+
     /** @var list<array{0: int|string, 1: string, 2: float, 3: float}> fila, código, precio anterior y precio nuevo */
     public array $cambiosDePrecio = [];
 
@@ -73,8 +94,9 @@ final class ImportadorSkus
 
     /**
      * @param  array<string, Collection<int|string, array<string, mixed>>>  $catalogos  tablas antiguas por id: categoria_productos, subcategoria_productos, marca, status_producto, grupo_sku y peso_sku
+     * @param  array<int|string, array<string, string>>  $correcciones  fila => lo que reemplaza a lo del archivo
      */
-    public function __construct(private array $catalogos = [], private ?string $carpetaFotos = null, private bool $copiarFotos = true) {}
+    public function __construct(private array $catalogos = [], private ?string $carpetaFotos = null, private bool $copiarFotos = true, private array $correcciones = []) {}
 
     /**
      * Categorías y presentaciones de las tablas antiguas: crea las que falten y actualiza orden, color y contenido.
@@ -151,6 +173,86 @@ final class ImportadorSkus
         $registro->save();
     }
 
+    private function indexarNombres(): void
+    {
+        if ($this->porNombre !== null) {
+            return;
+        }
+
+        $this->porNombre = [];
+
+        foreach (Sku::query()->with('etiquetas')->get() as $sku) {
+            $this->porNombre[Catalogo::slug($sku->nombre)][$sku->id] = [$sku->codigo, Diferencial::deSku($sku)];
+            $this->previos[$sku->id] = true;
+        }
+    }
+
+    /**
+     * Etiquetas con las que quedaría el SKU al guardar la fila.
+     *
+     * @param  ?list<string>  $etiquetas
+     * @param  array<string, mixed>  $fila
+     * @return list<string>
+     */
+    private function etiquetasFinales(Sku $sku, ?array $etiquetas, array $fila): array
+    {
+        return array_values(array_filter([
+            ...$etiquetas ?? ($sku->exists ? $sku->etiquetas->pluck('nombre')->all() : []),
+            $this->subcategoriaSinTamano($fila),
+        ]));
+    }
+
+    /**
+     * Si otro SKU se llama igual y nada los distingue, la fila no se guarda. Uno que ya estaba así antes de la carga
+     * se puede seguir actualizando.
+     *
+     * @param  array<string, mixed>  $diferencial
+     */
+    private function esIdentico(int|string $numero, Sku $sku, array $diferencial): bool
+    {
+        $nombre = Catalogo::slug($sku->nombre);
+        $anterior = $sku->exists ? Catalogo::slug($sku->getOriginal('nombre')) : null;
+
+        if ($anterior === $nombre && ($this->porNombre[$nombre][$sku->id][1] ?? null) === $diferencial) {
+            return false;
+        }
+
+        foreach ($this->porNombre[$nombre] ?? [] as $id => [$codigo, $datos]) {
+            if ($id === $sku->id || Diferencial::entre($diferencial, $datos) !== []) {
+                continue;
+            }
+
+            $this->totales['con_error']++;
+            $this->totales['nombres_repetidos']++;
+            $this->errores[] = [$numero, $sku->codigo, "Se llama igual que {$codigo} y nada los distingue: cambie el nombre, la presentación, el peso, la marca o las etiquetas."];
+            $this->nombresRepetidos[] = [$numero, $sku->codigo, $sku->nombre, $codigo];
+            $this->sinDiferencial[$numero] = [
+                'nombre' => $sku->nombre,
+                'presentacion' => $sku->presentacion,
+                'marca' => $sku->marca,
+                'peso_kg' => $sku->peso_kg === null ? null : (float) $sku->peso_kg,
+                'etiquetas' => $diferencial['etiquetas'] === '' ? [] : explode(',', $diferencial['etiquetas']),
+            ];
+            if (isset($this->previos[$id])) {
+                $this->existentes[$numero] = $id;
+            }
+
+            return true;
+        }
+
+        if ($anterior !== null) {
+            unset($this->porNombre[$anterior][$sku->id]);
+        }
+
+        return false;
+    }
+
+    /** @return list<string> códigos que salieron en el archivo */
+    public function codigos(): array
+    {
+        return array_map(strval(...), array_keys($this->vistos));
+    }
+
     /** Filas leídas, se hayan guardado o no. */
     public function filas(): int
     {
@@ -160,6 +262,8 @@ final class ImportadorSkus
     /** @param  array<string, mixed>  $fila */
     public function importar(int|string $numero, array $fila): void
     {
+        $fila = [...$fila, ...$this->correcciones[$numero] ?? []];
+        $this->indexarNombres();
         $dato = fn (string $campo): ?string => $this->dato($fila, $campo);
         $codigo = Sku::normalizarCodigo($dato('codigo'));
 
@@ -169,18 +273,32 @@ final class ImportadorSkus
         } catch (FilaInvalida $error) {
             $this->totales['con_error']++;
             $this->errores[] = [$numero, $codigo ?? '—', $error->getMessage()];
+            if ($error->porCodigo) {
+                $this->codigosPorCorregir[] = [$numero, $codigo ?? '—', $error->getMessage()];
+            }
 
             return;
         }
 
         $nuevo = ! $sku->exists;
         $precioAnterior = $sku->precio();
+        $nombreAnterior = $sku->nombre;
+        $porId = ! $nuevo && isset($datos['legacy_id']) && $sku->legacy_id === $datos['legacy_id'];
         $sku->fill($datos);
 
         if ($sku->peso_kg === null) {
             $sku->peso_kg = PesoSku::proponer($sku->presentacion, $sku->precio_por, $sku->contenido === null ? null : (float) $sku->contenido)
                 ?? PesoSku::volumen(PesoSku::desdeTexto($sku->nombre));
-            $this->totales[$sku->peso_kg === null ? 'sin_peso' : 'peso_calculado']++;
+            $contador = $sku->peso_kg === null ? 'sin_peso' : 'peso_calculado';
+        }
+
+        $diferencial = Diferencial::deSku($sku, $this->etiquetasFinales($sku, $etiquetas, $fila));
+
+        if ($this->esIdentico($numero, $sku, $diferencial)) {
+            return;
+        }
+        if (isset($contador)) {
+            $this->totales[$contador]++;
         }
 
         if ($sku->precio() === null) {
@@ -189,7 +307,12 @@ final class ImportadorSkus
 
         $cambia = $sku->isDirty();
         $sku->save();
+        $this->porNombre[Catalogo::slug($sku->nombre)][$sku->id] = [$sku->codigo, $diferencial];
 
+        if (! $nuevo && ! $porId && Catalogo::slug($nombreAnterior) !== Catalogo::slug($sku->nombre)) {
+            $this->cambiosDeNombre[] = [$numero, $sku->codigo, $nombreAnterior, $sku->nombre];
+            $this->existentes[$numero] = $sku->id;
+        }
         if (! $nuevo && $precioAnterior !== null && $sku->precio() !== $precioAnterior) {
             $this->cambiosDePrecio[] = [$numero, $sku->codigo, $precioAnterior, (float) $sku->precio()];
         }
@@ -225,13 +348,15 @@ final class ImportadorSkus
         $dato = fn (string $campo): ?string => $this->dato($fila, $campo);
 
         if ($codigo === null) {
-            throw new FilaInvalida('No tiene código.');
+            throw new FilaInvalida('No tiene código.', porCodigo: true);
         }
         if (mb_strlen($codigo) > 45) {
-            throw new FilaInvalida('El código tiene más de 45 caracteres.');
+            throw new FilaInvalida('El código tiene más de 45 caracteres.', porCodigo: true);
         }
         if (isset($this->vistos[$codigo])) {
-            throw new FilaInvalida("El código está repetido: ya salió en la fila {$this->vistos[$codigo]}.");
+            $this->totales['codigos_repetidos']++;
+
+            throw new FilaInvalida("El código está repetido: ya salió en la fila {$this->vistos[$codigo]}.", porCodigo: true);
         }
 
         $this->vistos[$codigo] = $numero;
@@ -292,7 +417,7 @@ final class ImportadorSkus
         $porCodigo = Sku::query()->where('codigo', $codigo)->first();
 
         if ($porCodigo !== null && ($porId === null ? $idAntiguo !== null && $porCodigo->legacy_id !== null : ! $porId->is($porCodigo))) {
-            throw new FilaInvalida("El código ya es de otro SKU: \"{$porCodigo->nombre}\".");
+            throw new FilaInvalida("El código ya es de otro SKU: \"{$porCodigo->nombre}\".", porCodigo: true);
         }
 
         return $porId ?? $porCodigo ?? new Sku;

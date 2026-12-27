@@ -30,6 +30,10 @@ trait MuestraImportacion
             $this->warn('Faltan tablas para convertir ids en palabras. Expórtelas a la misma carpeta y repita:');
             $this->table(['Tabla', 'SKU que la necesitan'], collect($importador->tablasQueFaltan)->map(fn (int $cantidad, string $tabla): array => [$tabla, $cantidad])->values()->all());
         }
+        if ($importador->cambiosDeNombre !== []) {
+            $this->warn('Estos códigos ya existen con otro nombre. Si son de otro SKU, cambie el código en el archivo:');
+            $this->table(['Fila', 'Código', 'Nombre actual', 'Nombre en el archivo'], $importador->cambiosDeNombre);
+        }
         if ($importador->cambiosDePrecio !== []) {
             $this->info('Cambian de precio:');
             $this->table(['Fila', 'Código', 'Antes', 'Después'], $importador->cambiosDePrecio);

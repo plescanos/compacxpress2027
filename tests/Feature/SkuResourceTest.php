@@ -92,7 +92,54 @@ class SkuResourceTest extends TestCase
         Livewire::test(CreateSku::class)
             ->set('data.codigo', ' ab-1 ')
             ->assertHasFormErrors(['codigo'])
-            ->assertSee('El código AB-1 ya es de');
+            ->assertSee('El código AB-1 ya es de')
+            ->assertSee('Código repetido')
+            ->callAction(TestAction::make('escribirOtroCodigo')->schemaComponent('avisoCodigoRepetido'), ['nuevo' => 'ab-1'])
+            ->assertHasFormErrors(['nuevo'])
+            ->unmountAction()
+            ->callAction(TestAction::make('escribirOtroCodigo')->schemaComponent('avisoCodigoRepetido'), ['nuevo' => 'zz-9'])
+            ->assertFormSet(['codigo' => 'ZZ-9'])
+            ->assertDontSee('Código repetido')
+            ->set('data.codigo', 'AB-1')
+            ->callAction(TestAction::make('usarCodigoLibre')->schemaComponent('avisoCodigoRepetido'))
+            ->assertFormSet(['codigo' => 'AB-2'])
+            ->assertHasNoFormErrors()
+            ->assertDontSee('Código repetido');
+
+        $this->assertSame('DS-GAL-2', Sku::siguienteCodigo('ds-gal'));
+    }
+
+    public function test_a_repeated_name_needs_something_that_tells_them_apart(): void
+    {
+        $sku = Sku::factory()->create(['codigo' => 'AB-1', 'nombre' => 'Jabón líquido', 'presentacion' => '1 Galón', 'marca' => null, 'peso_kg' => 1]);
+
+        $pagina = Livewire::test(CreateSku::class)
+            ->fillForm(['nombre' => 'JABON LIQUIDO', 'codigo' => 'AB-2', 'categoria' => 'cocina', 'presentacion' => '1_galon', 'precio_base' => 2, 'peso_kg' => 1])
+            ->assertSee('Nombre repetido')
+            ->call('create')
+            ->assertHasFormErrors(['nombre']);
+        $this->assertSame(1, Sku::count());
+
+        $pagina->callAction(TestAction::make('agregarDiferencial')->schemaComponent('avisoNombreRepetido'), ['etiquetas' => ['Hotel']])
+            ->assertDontSee('Nombre repetido')
+            ->assertSee('Se distingue de AB-1 por: etiquetas.')
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(['hotel'], Sku::where('codigo', 'AB-2')->sole()->etiquetas->pluck('slug')->all());
+        Livewire::test(CreateSku::class)->set('data.nombre', 'Jabón líquido')->assertSee('Nombre repetido')
+            ->set('data.presentacion', '20kg_sellado')->assertDontSee('Nombre repetido')->assertSee('por: presentación, peso');
+    }
+
+    public function test_skus_that_were_already_identical_can_still_be_edited(): void
+    {
+        [$sku] = Sku::factory()->count(2)->create(['nombre' => 'Cera', 'presentacion' => '1 Galón', 'marca' => null, 'peso_kg' => 1]);
+
+        Livewire::test(EditSku::class, ['record' => $sku->getRouteKey()])
+            ->assertDontSee('Nombre repetido')
+            ->fillForm(['precio_base' => 9])
+            ->call('save')
+            ->assertHasNoFormErrors();
     }
 
     public function test_changing_the_code_warns_and_can_be_undone(): void

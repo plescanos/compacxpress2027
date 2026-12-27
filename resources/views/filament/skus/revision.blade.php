@@ -7,11 +7,18 @@
         ['actualizados', 'Actualizados', null],
         ['sin_cambios', 'Sin cambios', null],
         ['con_error', 'Con error', 'peligro'],
+        ['codigos_repetidos', 'Códigos repetidos', 'peligro'],
+        ['nombres_repetidos', 'Nombres repetidos', 'peligro'],
         ['sin_precio', 'Sin precio', 'alerta'],
         ['sin_peso', 'Sin volumen', 'alerta'],
     ];
+    $repetidos = ['codigosPorCorregir', 'cambiosDeNombre', 'nombresRepetidos'];
+    $acciones = ['codigosPorCorregir' => $this->corregirCodigoAction, 'cambiosDeNombre' => $this->corregirCodigoAction, 'nombresRepetidos' => $this->agregarDiferencialAction];
     $listas = [
+        ['codigosPorCorregir', $cargado ? 'Códigos repetidos o faltantes: no se guardaron' : 'Códigos repetidos o faltantes', $cargado ? 'Corríjalos en su archivo y vuelva a subirlo.' : 'Estas filas no se guardarán hasta que cambie su código. Puede hacerlo aquí mismo, sin volver a subir el archivo.', ['Fila', 'Código', 'Qué corregir']],
         ['errores', $cargado ? 'Estas filas no se guardaron' : 'Estas filas no se guardarán', 'Corríjalas en su archivo y vuelva a subirlo. Las demás filas sí se guardan.', ['Fila', 'Código', 'Qué corregir']],
+        ['cambiosDeNombre', 'Códigos que ya existen con otro nombre', $cargado ? 'Se actualizó el SKU que ya tenía ese código. Si era otro, corrija su nombre y cargue el nuevo con un código distinto.' : 'Se actualizará el SKU que ya tiene ese código. Si en su archivo es otro SKU, cámbiele el código.', ['Fila', 'Código', 'Nombre actual', 'Nombre en el archivo']],
+        ['nombresRepetidos', $cargado ? 'Nombres repetidos sin diferencial: no se guardaron' : 'Nombres repetidos sin diferencial', 'Se llaman igual que otro SKU y nada los distingue. '.($cargado ? 'Corríjalos en su archivo y vuelva a subirlo.' : 'No se guardarán hasta que cambie la presentación, el peso, la marca, las etiquetas o el nombre. Puede hacerlo aquí mismo.'), ['Fila', 'Código', 'Nombre', 'Igual a']],
         ['cambiosDePrecio', $cargado ? 'Cambiaron de precio' : 'Cambiarán de precio', 'Precio sin IVA.', ['Fila', 'Código', 'Antes', 'Después']],
         ['avisos', 'Observaciones', 'Estas filas sí se guardan, pero conviene revisarlas.', ['Fila', 'Código', 'Observación']],
         ['volumenesPorRevisar', 'Volumen por revisar', 'Solo lo ve IT. Después puede encontrarlos en la lista de SKU, con el filtro "Volumen por revisar".', ['Fila', 'Código', 'Observación']],
@@ -27,6 +34,11 @@
         .carga-tarjeta.peligro strong { color: var(--danger-600); }
         .carga-tarjeta.alerta strong { color: var(--warning-600); }
         .carga-skus h3 { font-weight: 600; color: var(--gray-950); }
+        .carga-destacado { padding: 1rem; border: 2px solid var(--warning-500); border-radius: 0.75rem; background-color: var(--warning-50); }
+        .carga-destacado.peligro { border-color: var(--danger-500); background-color: var(--danger-50); }
+        .carga-destacado .carga-tabla { background-color: #fff; }
+        .carga-destacado:is(.dark *), .carga-destacado:is(.dark *) .carga-tabla { background-color: transparent; }
+        .carga-acciones { white-space: nowrap; text-align: end; }
         .carga-tabla { max-height: 22rem; margin-top: 0.5rem; overflow: auto; border: 1px solid var(--gray-200); border-radius: 0.75rem; }
         .carga-tabla table { width: 100%; border-collapse: collapse; }
         .carga-tabla th { position: sticky; top: 0; background-color: var(--gray-50); text-align: start; font-weight: 600; }
@@ -69,7 +81,7 @@
 
     @foreach ($listas as [$clave, $titulo, $ayuda, $columnas])
         @if (($resultado[$clave]['total'] ?? 0) > 0)
-            <div>
+            <div @class(['carga-destacado' => in_array($clave, $repetidos, true), 'peligro' => $clave !== 'cambiosDeNombre'])>
                 <h3>{{ $titulo }} ({{ $resultado[$clave]['total'] }})</h3>
                 <p>{{ $ayuda }}</p>
                 <div class="carga-tabla">
@@ -79,6 +91,9 @@
                                 @foreach ($columnas as $columna)
                                     <th scope="col">{{ $columna }}</th>
                                 @endforeach
+                                @if (in_array($clave, $repetidos, true))
+                                    <th scope="col"></th>
+                                @endif
                             </tr>
                         </thead>
                         <tbody>
@@ -87,6 +102,16 @@
                                     @foreach ($fila as $posicion => $celda)
                                         <td>{{ $clave === 'cambiosDePrecio' && $posicion > 1 ? SkusTable::dinero((float) $celda) : $celda }}</td>
                                     @endforeach
+                                    @if (in_array($clave, $repetidos, true))
+                                        <td class="carga-acciones">
+                                            @unless ($cargado)
+                                                {{ $acciones[$clave](['fila' => $fila[0]]) }}
+                                            @endunless
+                                            @if (isset($resultado['enlaces'][$fila[0]]))
+                                                <x-filament::button tag="a" size="sm" color="gray" :href="$resultado['enlaces'][$fila[0]]" target="_blank">Editar el que ya existe</x-filament::button>
+                                            @endif
+                                        </td>
+                                    @endif
                                 </tr>
                             @endforeach
                         </tbody>

@@ -11,6 +11,7 @@ use Database\Factories\SkuFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -99,6 +100,47 @@ class Sku extends Model
         $limpio = Str::upper(Str::squish((string) $codigo));
 
         return $limpio === '' ? null : $limpio;
+    }
+
+    /**
+     * El siguiente código libre: AB-09 → AB-10; si no termina en número, DS-GAL → DS-GAL-2.
+     *
+     * @param  list<string>  $ocupados  otros códigos que tampoco se pueden usar
+     */
+    public static function siguienteCodigo(string $codigo, array $ocupados = []): string
+    {
+        $codigo = (string) self::normalizarCodigo($codigo);
+        [$base, $numero, $cifras] = preg_match('/^(.*?)(\d{1,9})$/u', $codigo, $partes)
+            ? [$partes[1], (int) $partes[2], strlen($partes[2])]
+            : [$codigo.'-', 1, 1];
+
+        do {
+            $siguiente = $base.str_pad((string) ++$numero, $cifras, '0', STR_PAD_LEFT);
+        } while (in_array($siguiente, $ocupados, true) || self::query()->where('codigo', $siguiente)->exists());
+
+        return $siguiente;
+    }
+
+    /**
+     * Los otros SKU con el mismo nombre, sin contar mayúsculas ni tildes.
+     *
+     * @return Collection<int, self>
+     */
+    public static function conNombre(?string $nombre, ?self $excepto = null): Collection
+    {
+        $clave = Catalogo::slug((string) $nombre);
+
+        if ($clave === '') {
+            return new Collection;
+        }
+
+        $ids = self::query()
+            ->when($excepto, fn (Builder $query, self $sku): Builder => $query->whereKeyNot($sku->getKey()))
+            ->pluck('nombre', 'id')
+            ->filter(fn (string $otro): bool => Catalogo::slug($otro) === $clave)
+            ->keys();
+
+        return self::query()->with('etiquetas')->findMany($ids);
     }
 
     /** Categoría con su nombre, orden y color; `categoria` es solo el slug. */

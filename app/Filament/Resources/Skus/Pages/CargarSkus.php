@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Skus\Pages;
 
 use App\Filament\Forms\Aviso;
+use App\Filament\Resources\Skus\Schemas\SkuForm;
 use App\Filament\Resources\Skus\SkuResource;
 use App\Models\Sku;
 use App\Models\User;
@@ -12,6 +13,7 @@ use App\Support\LectorTabla;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Page;
 use Filament\Schemas\Components\Actions;
@@ -20,6 +22,7 @@ use Filament\Schemas\Components\Form;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Size;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
@@ -57,6 +60,10 @@ class CargarSkus extends Page
 
     #[Locked]
     public bool $cargado = false;
+
+    /** @var array<int, array<string, string>> fila => lo que se escribió en la revisión, en lugar de lo que trae el archivo */
+    #[Locked]
+    public array $correcciones = [];
 
     public static function canAccess(array $parameters = []): bool
     {
@@ -158,9 +165,96 @@ class CargarSkus extends Page
         ]);
     }
 
+    /** Cambia el código de una fila sin tocar el archivo y repite la revisión. */
+    public function corregirCodigoAction(): Action
+    {
+        return Action::make('corregirCodigo')
+            ->label('Cambiar código')
+            ->button()
+            ->size(Size::Small)
+            ->modalHeading(fn (array $arguments): string => 'Cambiar el código de la fila '.($arguments['fila'] ?? ''))
+            ->modalDescription('Se usará en esta carga. Corríjalo también en su archivo si lo va a volver a subir.')
+            ->modalSubmitActionLabel('Usar este código')
+            ->fillForm(fn (array $arguments): array => ['codigo' => $this->sugerencia($arguments['fila'] ?? null)])
+            ->schema([
+                TextInput::make('codigo')
+                    ->label('Código nuevo')
+                    ->required()
+                    ->maxLength(45)
+                    ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                        $otro = Sku::query()->where('codigo', Sku::normalizarCodigo($value))->first();
+
+                        if ($otro !== null) {
+                            $fail("El código {$otro->codigo} ya es de \"{$otro->nombre}\". Use otro.");
+                        }
+                    })
+                    ->helperText('Le proponemos el siguiente libre. Puede escribir otro.'),
+            ])
+            ->action(function (array $arguments, array $data): void {
+                if ($this->cargado || $this->sugerencia($arguments['fila'] ?? null) === null) {
+                    return;
+                }
+
+                $this->correcciones[(int) $arguments['fila']]['codigo'] = (string) Sku::normalizarCodigo($data['codigo']);
+                $this->repetirRevision();
+            });
+    }
+
+    /** Agrega a una fila lo que la distingue de otro SKU con el mismo nombre, sin tocar el archivo, y repite la revisión. */
+    public function agregarDiferencialAction(): Action
+    {
+        return Action::make('agregarDiferencial')
+            ->label('Agregar diferencial')
+            ->button()
+            ->size(Size::Small)
+            ->modalHeading(fn (array $arguments): string => 'Agregar un diferencial a la fila '.($arguments['fila'] ?? ''))
+            ->modalDescription('Cambie al menos un dato. Se usará en esta carga; corríjalo también en su archivo si lo va a volver a subir.')
+            ->modalSubmitActionLabel('Usar estos datos')
+            ->fillForm(fn (array $arguments): array => $this->sinDiferencial($arguments['fila'] ?? null) ?? [])
+            ->schema(SkuForm::camposDelDiferencial())
+            ->action(function (array $arguments, array $data): void {
+                $fila = (int) ($arguments['fila'] ?? 0);
+
+                $anterior = $this->sinDiferencial($fila);
+
+                if ($this->cargado || $anterior === null) {
+                    return;
+                }
+                // Solo lo que cambió: así, con otra presentación, el volumen se vuelve a calcular.
+                $data = array_filter($data, fn (mixed $valor, string $campo): bool => is_numeric($valor) && is_numeric($anterior[$campo]) ? (float) $valor !== (float) $anterior[$campo] : $valor !== $anterior[$campo], ARRAY_FILTER_USE_BOTH);
+
+                if (isset($data['etiquetas'])) {
+                    $data['etiquetas'] = implode(',', $data['etiquetas']);
+                }
+                $this->correcciones[$fila] = [...$this->correcciones[$fila] ?? [], ...array_map(strval(...), array_filter($data, filled(...)))];
+                $this->repetirRevision();
+
+                if ($this->sinDiferencial($fila) !== null) {
+                    Notification::make()->danger()->title("La fila {$fila} sigue igual a otro SKU")->body('Cambie el nombre, la presentación, el peso, la marca o las etiquetas.')->send();
+                }
+            });
+    }
+
+    /** @return array<string, mixed>|null */
+    private function sinDiferencial(mixed $fila): ?array
+    {
+        return $this->resultado['sinDiferencial'][(int) $fila] ?? null;
+    }
+
+    /** Código libre para una fila de la revisión; null si esa fila no se puede corregir. */
+    private function sugerencia(mixed $fila): ?string
+    {
+        return $this->resultado['sugerencias'][(int) $fila] ?? null;
+    }
+
     public function revisar(): void
     {
         $this->olvidarRevision();
+        $this->repetirRevision();
+    }
+
+    private function repetirRevision(): void
+    {
         $archivos = $this->form->getState()['archivos'];
 
         if (($importador = $this->ejecutar($archivos, prueba: true)) !== null) {
@@ -208,7 +302,7 @@ class CargarSkus extends Page
                 $rutas[$archivo->getClientOriginalName()] = $archivo->getRealPath();
             }
 
-            return CargaSkus::ejecutar(CargaSkus::reconocer($rutas), $prueba);
+            return CargaSkus::ejecutar(CargaSkus::reconocer($rutas), $prueba, correcciones: $this->correcciones);
         } catch (RuntimeException $error) {
             // Los errores de la base también son RuntimeException, pero su texto no ayuda a la persona.
             if ($error::class !== RuntimeException::class) {
@@ -226,6 +320,7 @@ class CargarSkus extends Page
         $this->resultado = null;
         $this->revisados = null;
         $this->cargado = false;
+        $this->correcciones = [];
     }
 
     /** @param  array<TemporaryUploadedFile>  $archivos */
@@ -242,16 +337,47 @@ class CargarSkus extends Page
     private function resumir(ImportadorSkus $importador): array
     {
         $esIt = User::veAvisosDeIt();
+        $porCorregir = [...array_column($importador->codigosPorCorregir, 0), ...array_column($importador->nombresRepetidos, 0)];
+        $listas = [
+            'codigosPorCorregir' => $importador->codigosPorCorregir,
+            'errores' => array_values(array_filter($importador->errores, fn (array $error): bool => ! in_array($error[0], $porCorregir, true))),
+            'cambiosDeNombre' => $importador->cambiosDeNombre,
+            'nombresRepetidos' => $importador->nombresRepetidos,
+            'cambiosDePrecio' => $importador->cambiosDePrecio,
+            'avisos' => $importador->avisos,
+            ...($esIt ? ['volumenesPorRevisar' => $importador->volumenesPorRevisar] : []),
+        ];
+        $listas = array_map(fn (array $filas): array => ['total' => count($filas), 'filas' => array_slice($filas, 0, self::MAXIMO_FILAS)], $listas);
 
         return [
             'totales' => $importador->totales,
             'etiquetadas' => $esIt ? $importador->etiquetadas : [],
             'tablasQueFaltan' => $importador->tablasQueFaltan,
-            ...collect(['errores', 'avisos', 'cambiosDePrecio', ...($esIt ? ['volumenesPorRevisar'] : [])])->mapWithKeys(fn (string $lista): array => [$lista => [
-                'total' => count($importador->{$lista}),
-                'filas' => array_slice($importador->{$lista}, 0, self::MAXIMO_FILAS),
-            ]])->all(),
+            'enlaces' => array_map(fn (int $id): string => SkuResource::getUrl('edit', ['record' => $id]), auth()->user()->can('create', Sku::class) ? $importador->existentes : []),
+            'sinDiferencial' => array_intersect_key($importador->sinDiferencial, array_flip(array_column($listas['nombresRepetidos']['filas'], 0))),
+            'sugerencias' => self::sugerencias($importador, [...$listas['codigosPorCorregir']['filas'], ...$listas['cambiosDeNombre']['filas']]),
+            ...$listas,
         ];
+    }
+
+    /**
+     * Un código libre para cada fila que se puede corregir, sin proponer el mismo a dos.
+     *
+     * @param  list<array<int, mixed>>  $filas
+     * @return array<int, string>
+     */
+    private static function sugerencias(ImportadorSkus $importador, array $filas): array
+    {
+        $ocupados = $importador->codigos();
+        $sugerencias = [];
+
+        foreach ($filas as [$fila, $codigo]) {
+            // Sin código en el archivo, o con uno muy largo, no hay de dónde proponer: se escribe a mano.
+            $sugerencias[$fila] = $codigo === '—' || mb_strlen($codigo) > 42 ? '' : Sku::siguienteCodigo($codigo, $ocupados);
+            $ocupados[] = $sugerencias[$fila];
+        }
+
+        return $sugerencias;
     }
 
     private function hayPorCargar(): bool

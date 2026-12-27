@@ -48,8 +48,9 @@ final class CargaSkus
      * Con $prueba hace todo el proceso y lo deshace: el resultado dice qué pasaría.
      *
      * @param  array<string, string>  $archivos  tabla => ruta; `productos` es obligatoria
+     * @param  array<int, array<string, string>>  $correcciones  fila de productos => lo que reemplaza a lo del archivo
      */
-    public static function ejecutar(array $archivos, bool $prueba, ?string $carpetaFotos = null): ImportadorSkus
+    public static function ejecutar(array $archivos, bool $prueba, ?string $carpetaFotos = null, array $correcciones = []): ImportadorSkus
     {
         if (! isset($archivos[self::PRODUCTOS])) {
             throw new RuntimeException('Falta el archivo de productos, el que tiene una columna sku o codigo.');
@@ -59,7 +60,7 @@ final class CargaSkus
             fn (string $archivo): Collection => new Collection(iterator_to_array(LectorTabla::leer($archivo), false)),
             array_diff_key($archivos, [self::PRODUCTOS => true]),
         );
-        $importador = new ImportadorSkus(array_map(fn (Collection $filas): Collection => $filas->keyBy('id'), $tablas), $carpetaFotos, copiarFotos: ! $prueba);
+        $importador = new ImportadorSkus(array_map(fn (Collection $filas): Collection => $filas->keyBy('id'), $tablas), $carpetaFotos, copiarFotos: ! $prueba, correcciones: $correcciones);
         $nivel = DB::transactionLevel();
         DB::beginTransaction();
 

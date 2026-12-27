@@ -68,6 +68,52 @@ class CargarSkusPageTest extends TestCase
         $this->assertSame(3, Sku::count());
     }
 
+    public function test_repeated_codes_are_shown_to_whoever_loads(): void
+    {
+        Sku::factory()->create(['codigo' => 'A-1', 'nombre' => 'Cloro']);
+        Sku::factory()->create(['codigo' => 'A-2', 'nombre' => 'Jabón']);
+
+        $pagina = Livewire::test(CargarSkus::class)
+            ->fillForm(['archivos' => [$this->csv('a.csv', "codigo,nombre\nA-1,Alcohol\nA-2,JABON\nA-3,Cera\na-3,Otra cera\n")]])
+            ->call('revisar')
+            ->assertSee('Códigos que ya existen con otro nombre (1)')
+            ->assertSee('El código está repetido: ya salió en la fila 4.');
+
+        $this->assertSame([[2, 'A-1', 'Cloro', 'Alcohol']], $pagina->get('resultado')['cambiosDeNombre']['filas']);
+        $this->assertSame(1, $pagina->get('resultado')['totales']['codigos_repetidos']);
+
+        // Se corrigen en la revisión, con el código propuesto o con otro, y se cargan sin volver a subir el archivo.
+        $pagina->callAction('corregirCodigo', ['codigo' => 'A-1'], ['fila' => 2])->assertHasFormErrors(['codigo'])->unmountAction()
+            ->callAction('corregirCodigo', ['codigo' => 'al-1'], ['fila' => 2])
+            ->callAction('corregirCodigo', arguments: ['fila' => 5])
+            ->assertDontSee('ya salió en la fila')
+            ->assertDontSee('Códigos que ya existen con otro nombre')
+            ->call('cargar');
+
+        $this->assertSame(['A-1' => 'Cloro', 'A-2' => 'JABON', 'A-3' => 'Cera', 'A-4' => 'Otra cera', 'AL-1' => 'Alcohol'], Sku::orderBy('codigo')->pluck('nombre', 'codigo')->all());
+    }
+
+    public function test_identical_skus_are_not_saved_until_something_tells_them_apart(): void
+    {
+        $cloro = Sku::factory()->create(['codigo' => 'A-1', 'nombre' => 'Cloro', 'presentacion' => '1 Galón', 'marca' => null, 'peso_kg' => 3.785]);
+
+        $pagina = Livewire::test(CargarSkus::class)
+            ->fillForm(['archivos' => [$this->csv('a.csv', "codigo,nombre,presentacion\nA-1,Cloro,1 Galón\nB-1,CLORO,1 Galón\nB-2,Cloro,500 ml\nB-3,Cera,1 Galón\nB-4,Cera,1 Galón\n")]])
+            ->call('revisar')
+            ->assertSee('Nombres repetidos sin diferencial (2)')
+            ->assertSeeHtml(SkuResource::getUrl('edit', ['record' => $cloro->id]));
+
+        $this->assertSame([[3, 'B-1', 'CLORO', 'A-1'], [6, 'B-4', 'Cera', 'B-3']], $pagina->get('resultado')['nombresRepetidos']['filas']);
+
+        $pagina->callAction('agregarDiferencial', [], ['fila' => 3])->assertSee('Nombres repetidos sin diferencial (2)')
+            ->callAction('agregarDiferencial', ['presentacion' => '20kg_sellado'], ['fila' => 3])
+            ->assertSee('Nombres repetidos sin diferencial (1)')
+            ->call('cargar');
+
+        $this->assertSame(20.0, Sku::where('codigo', 'B-1')->sole()->peso());
+        $this->assertSame(['A-1' => '1_galon', 'B-1' => '20kg_sellado', 'B-2' => '500_ml', 'B-3' => '1_galon'], Sku::orderBy('codigo')->pluck('presentacion', 'codigo')->all());
+    }
+
     public function test_only_it_sees_what_is_pending_to_confirm(): void
     {
         $archivos = fn (): array => ['archivos' => [$this->csv('productos.csv', "codigo,nombre,subcategoria_id\nA-1,Sellado,9\nA-2,Gorra,21\n")]];
