@@ -19,7 +19,7 @@ class EditListaPrecio extends EditRecord
         return [ViewAction::make()->label('Ver precios')];
     }
 
-    /** Los precios de abajo dependen del flete. */
+    /** Los franquiciados de abajo dependen de la ciudad. */
     protected function afterSave(): void
     {
         $this->dispatch('lista-guardada')->to(SkusRelationManager::class);

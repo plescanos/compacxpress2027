@@ -3,11 +3,13 @@
 namespace App\Filament\Resources\ListasPrecios\RelationManagers;
 
 use App\Filament\Resources\Skus\Tables\SkusTable;
+use App\Models\Cliente;
 use App\Models\ListaPrecio;
 use App\Models\Sku;
 use App\Models\User;
 use App\Support\Catalogo;
 use App\Support\Mayusculas;
+use App\Support\PrecioConsumidor;
 use Filament\Actions\Action;
 use Filament\Actions\AttachAction;
 use Filament\Actions\DetachAction;
@@ -16,11 +18,14 @@ use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use Livewire\Attributes\On;
 
 /** Los SKU de una lista con su precio final. En "Ver precios" sale sin el desglose y sin poder cambiar nada. */
@@ -42,11 +47,13 @@ class SkusRelationManager extends RelationManager
     public function actualizar(): void
     {
         $this->lista()->refresh();
+        $this->resetTableFiltersForm();
     }
 
     public function table(Table $table): Table
     {
         return $table
+            ->heading(fn (): string => ($franquiciado = $this->franquiciado()) === null ? 'Precios' : "Precios de {$franquiciado->nombre()}")
             ->recordTitle(fn (Sku $record): string => "{$record->codigo} · {$record->nombre}")
             ->modelLabel('SKU')
             ->pluralModelLabel('SKU')
@@ -76,27 +83,38 @@ class SkusRelationManager extends RelationManager
                     ->alignEnd(),
                 TextColumn::make('flete')
                     ->label('Flete')
-                    ->state(fn (Sku $record): ?string => SkusTable::dinero($this->lista()->flete($record)))
+                    ->state(fn (Sku $record): ?string => SkusTable::dinero(PrecioConsumidor::flete($record, $this->franquiciado())))
                     ->placeholder('—')
                     ->visible(fn (): bool => ! $this->isReadOnly())
                     ->alignEnd(),
                 TextColumn::make('precio_final')
                     ->label('Precio final')
-                    ->state(fn (Sku $record): string => $this->lista()->loQueFalta($record) ?? SkusTable::total($this->lista()->precio($record)))
-                    ->badge(fn (Sku $record): bool => $this->lista()->loQueFalta($record) !== null)
-                    ->color(fn (Sku $record): ?string => $this->lista()->loQueFalta($record) === null ? null : 'warning')
+                    ->state(fn (Sku $record): string => PrecioConsumidor::loQueFalta($record, $this->franquiciado()) ?? SkusTable::total(PrecioConsumidor::total($record, $this->franquiciado())))
+                    ->badge(fn (Sku $record): bool => PrecioConsumidor::loQueFalta($record, $this->franquiciado()) !== null)
+                    ->color(fn (Sku $record): ?string => PrecioConsumidor::loQueFalta($record, $this->franquiciado()) === null ? null : 'warning')
                     ->weight('bold')
                     ->alignEnd(),
             ])
             ->defaultSort(fn (Builder $query): Builder => $query->ordenados())
             ->filters([
+                SelectFilter::make('franquiciado')
+                    ->label('Franquiciado')
+                    ->options(fn (): array => $this->franquiciados()->map(fn (Cliente $cliente): string => $cliente->nombre().' · '
+                        .($cliente->flete_por_kilo === null ? 'sin flete' : SkusTable::dinero((float) $cliente->flete_por_kilo).' por kilo'))->all())
+                    ->default(fn (): ?int => $this->franquiciados()->keys()->first())
+                    ->selectablePlaceholder(false)
+                    ->searchable()
+                    // No filtra los SKU: elige con qué flete se calculan los precios.
+                    ->query(fn (Builder $query): Builder => $query)
+                    ->indicateUsing(fn (): array => []),
                 SelectFilter::make('categoria')->label('Categoría')->options(fn (): array => Catalogo::opciones('categoria')),
                 Filter::make('incompletos')
                     ->label('Solo los que no tienen PVP o volumen')
                     ->query(fn (Builder $query): Builder => $query->where(
                         fn (Builder $query): Builder => $query->whereNull('pvp')->orWhereNull('peso_kg'),
                     )),
-            ])
+            ], layout: FiltersLayout::AboveContent)
+            ->deferFilters(false)
             ->headerActions([
                 Action::make('agregarTodos')
                     ->label(fn (): string => ($faltan = $this->lista()->skusFuera()->count()) === 1 ? 'Agregar el que falta' : "Agregar los {$faltan} que faltan")
@@ -140,6 +158,23 @@ class SkusRelationManager extends RelationManager
     private function puedeCambiar(): bool
     {
         return ! $this->isReadOnly() && auth()->user()->can('update', $this->lista());
+    }
+
+    /**
+     * Los que se pueden elegir, por nombre; primero los que ya tienen flete.
+     *
+     * @return Collection<int, Cliente>
+     */
+    private function franquiciados(): Collection
+    {
+        return once(fn (): Collection => $this->lista()->franquiciados()->get()
+            ->sortBy(fn (Cliente $cliente): array => [$cliente->flete_por_kilo === null, Str::lower($cliente->nombre())])
+            ->keyBy('id'));
+    }
+
+    private function franquiciado(): ?Cliente
+    {
+        return $this->franquiciados()->get((int) ($this->getTableFilterState('franquiciado')['value'] ?? 0));
     }
 
     private function lista(): ListaPrecio

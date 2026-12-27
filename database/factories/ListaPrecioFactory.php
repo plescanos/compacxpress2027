@@ -17,7 +17,6 @@ class ListaPrecioFactory extends Factory
     {
         return [
             'nombre' => fake()->unique()->city(),
-            'flete_por_kilo' => 0.25,
         ];
     }
 }

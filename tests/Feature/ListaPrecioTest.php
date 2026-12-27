@@ -7,10 +7,12 @@ use App\Filament\Resources\ListasPrecios\Pages\CreateListaPrecio;
 use App\Filament\Resources\ListasPrecios\Pages\EditListaPrecio;
 use App\Filament\Resources\ListasPrecios\Pages\ViewListaPrecio;
 use App\Filament\Resources\ListasPrecios\RelationManagers\SkusRelationManager;
+use App\Models\Cliente;
 use App\Models\ListaPrecio;
 use App\Models\Presentacion;
 use App\Models\Sku;
 use App\Models\User;
+use App\Support\PrecioConsumidor;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -38,12 +40,19 @@ class ListaPrecioTest extends TestCase
         $this->actingAs(User::factory()->empresa()->create()->assignRole($rol));
     }
 
+    private function franquiciado(?float $flete, string $nombre = 'Local Norte', string $ciudad = 'quito', array $usuario = []): Cliente
+    {
+        $user = User::factory()->cliente()->create(['tipo_cliente' => 'franquiciado', 'ciudad' => $ciudad, ...$usuario]);
+
+        return Cliente::factory()->create(['user_id' => $user->id, 'nombre_comercial' => $nombre, 'flete_por_kilo' => $flete]);
+    }
+
     private function precios(ListaPrecio $lista, string $pagina = EditListaPrecio::class): Testable
     {
         return Livewire::test(SkusRelationManager::class, ['ownerRecord' => $lista, 'pageClass' => $pagina]);
     }
 
-    public function test_migration_creates_quito_with_the_active_skus_and_no_freight(): void
+    public function test_migration_creates_quito_with_the_active_skus(): void
     {
         $activo = Sku::factory()->create();
         Sku::factory()->inactivo()->create();
@@ -53,33 +62,99 @@ class ListaPrecioTest extends TestCase
         (require database_path('migrations/2026_12_27_230000_create_listas_precios_tables.php'))->up();
 
         $quito = ListaPrecio::sole();
-        $this->assertSame(['Quito', 'quito', null], [$quito->nombre, $quito->ciudad, $quito->flete_por_kilo]);
+        $this->assertSame(['Quito', 'quito'], [$quito->nombre, $quito->ciudad]);
         $this->assertSame([$activo->id], $quito->skus->modelKeys());
     }
 
-    public function test_final_price_is_pvp_plus_volume_times_freight(): void
+    public function test_final_price_is_pvp_plus_volume_times_the_franchisee_freight(): void
     {
-        $lista = ListaPrecio::factory()->make(['flete_por_kilo' => 0.15]);
+        $franquiciado = $this->franquiciado(0.15);
 
         // Hasta un galón el volumen es 1.
-        $this->assertSame(10.15, $lista->precio(Sku::factory()->make(['pvp' => 10, 'peso_kg' => 3.785])));
-        $this->assertSame(33.0, $lista->precio(Sku::factory()->make(['pvp' => 30, 'peso_kg' => 20])));
+        $this->assertSame(10.15, PrecioConsumidor::total(Sku::factory()->make(['pvp' => 10, 'peso_kg' => 3.785]), $franquiciado));
+        $this->assertSame(33.0, PrecioConsumidor::total(Sku::factory()->make(['pvp' => 30, 'peso_kg' => 20]), $franquiciado));
         // A granel, el PVP es por kilo.
-        $this->assertSame(33.0, $lista->precio(Sku::factory()->make(['pvp' => 1.5, 'precio_por' => 'kilo', 'contenido' => 20, 'peso_kg' => 20])));
+        $this->assertSame(33.0, PrecioConsumidor::total(Sku::factory()->make(['pvp' => 1.5, 'precio_por' => 'kilo', 'contenido' => 20, 'peso_kg' => 20]), $franquiciado));
     }
 
     public function test_price_is_not_shown_while_something_is_missing(): void
     {
-        $lista = ListaPrecio::factory()->make(['flete_por_kilo' => null]);
+        $sinFlete = $this->franquiciado(null);
         $sku = Sku::factory()->make();
 
-        $this->assertNull($lista->precio($sku));
-        $this->assertSame('Falta el flete', $lista->loQueFalta($sku));
-        $this->assertSame('Falta el volumen', $lista->loQueFalta(Sku::factory()->make(['peso_kg' => null])));
-        $this->assertSame('Falta el PVP', $lista->loQueFalta(Sku::factory()->make(['pvp' => null])));
+        $this->assertNull(PrecioConsumidor::total($sku, $sinFlete));
+        $this->assertSame('Falta el flete', PrecioConsumidor::loQueFalta($sku, $sinFlete));
+        $this->assertSame('Falta el franquiciado', PrecioConsumidor::loQueFalta($sku, null));
+        $this->assertSame('Falta el volumen', PrecioConsumidor::loQueFalta(Sku::factory()->make(['peso_kg' => null]), $sinFlete));
+        $this->assertSame('Falta el PVP', PrecioConsumidor::loQueFalta(Sku::factory()->make(['pvp' => null]), $sinFlete));
+        $this->assertSame(10.0, PrecioConsumidor::total($sku, $this->franquiciado(0)));
+    }
 
-        $lista->flete_por_kilo = 0;
-        $this->assertSame(10.0, $lista->precio($sku));
+    public function test_only_active_franchisees_of_the_city_count(): void
+    {
+        $norte = $this->franquiciado(0.15);
+        $loja = $this->franquiciado(0.3, ciudad: 'loja');
+        $this->franquiciado(0.2, usuario: ['status' => 'inactivo']);
+        $this->franquiciado(0.2, usuario: ['tipo_cliente' => 'hotelero']);
+
+        $this->assertSame([$norte->id], ListaPrecio::factory()->make(['ciudad' => 'Quito'])->franquiciados()->pluck('id')->all());
+        $this->assertSame([$norte->id, $loja->id], ListaPrecio::factory()->make()->franquiciados()->pluck('id')->all());
+    }
+
+    public function test_prices_change_with_the_chosen_franchisee(): void
+    {
+        $lista = ListaPrecio::query()->where('nombre', 'Quito')->sole();
+        $lista->skus()->attach(Sku::factory()->create(['pvp' => 30, 'peso_kg' => 20]));
+        $this->franquiciado(null, 'Local Alto');
+        $this->franquiciado(0.15, 'Local Norte');
+        $sur = $this->franquiciado(0.2, 'Local Sur');
+        $loja = $this->franquiciado(0.5, 'Local Loja', 'loja');
+
+        // Empieza por el primero que tiene flete.
+        $this->precios($lista)
+            ->assertSee('Precios de Local Norte')
+            ->assertSee('$33.00')
+            ->filterTable('franquiciado', $sur->id)
+            ->assertSee('Precios de Local Sur')
+            ->assertSee('$34.00')
+            ->filterTable('franquiciado', $loja->id)
+            ->assertDontSee('Local Loja')
+            ->assertSee('Falta el franquiciado');
+    }
+
+    public function test_warns_when_the_freight_is_missing_and_where_to_fix_it(): void
+    {
+        $lista = ListaPrecio::query()->where('nombre', 'Quito')->sole();
+
+        Livewire::test(EditListaPrecio::class, ['record' => $lista->id])
+            ->assertSee('No hay franquiciados activos en esta ciudad')
+            ->assertDontSee('Hay franquiciados sin flete por kilo');
+
+        $this->franquiciado(null, 'Local Alto');
+        $this->franquiciado(0.15);
+
+        foreach ([EditListaPrecio::class, ViewListaPrecio::class] as $pagina) {
+            Livewire::test($pagina, ['record' => $lista->id])
+                ->assertDontSee('No hay franquiciados activos en esta ciudad')
+                ->assertSee('Hay franquiciados sin flete por kilo')
+                ->assertSee('de: Local Alto. Escriba');
+        }
+    }
+
+    public function test_changing_the_city_changes_the_franchisees(): void
+    {
+        $lista = ListaPrecio::query()->where('nombre', 'Quito')->sole();
+        $this->franquiciado(0.15);
+        $this->franquiciado(0.5, 'Local Loja', 'loja');
+        $precios = $this->precios($lista)->assertSee('Precios de Local Norte');
+
+        Livewire::test(EditListaPrecio::class, ['record' => $lista->id])
+            ->fillForm(['ciudad' => 'loja'])
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->assertDispatched('lista-guardada');
+
+        $precios->dispatch('lista-guardada')->assertSee('Precios de Local Loja');
     }
 
     public function test_creates_a_list_with_all_the_active_skus(): void
@@ -91,29 +166,12 @@ class ListaPrecioTest extends TestCase
             ->fillForm(['nombre' => 'Quito'])
             ->call('create')
             ->assertHasFormErrors(['nombre'])
-            ->fillForm(['nombre' => 'Santo Domingo', 'ciudad' => 'santo_domingo', 'flete_por_kilo' => 0.2])
+            ->fillForm(['nombre' => 'Santo Domingo', 'ciudad' => 'santo_domingo'])
             ->call('create')
             ->assertHasNoFormErrors();
 
         $lista = ListaPrecio::query()->where('nombre', 'Santo Domingo')->sole();
         $this->assertSame([$activo->id], $lista->skus->modelKeys());
-    }
-
-    public function test_saving_the_freight_updates_the_prices(): void
-    {
-        $lista = ListaPrecio::query()->where('nombre', 'Quito')->sole();
-        $lista->skus()->attach(Sku::factory()->create(['pvp' => 30, 'peso_kg' => 20]));
-        $precios = $this->precios($lista)->assertSee('Falta el flete');
-
-        Livewire::test(EditListaPrecio::class, ['record' => $lista->id])
-            ->assertSee('Falta el flete por kilo')
-            ->fillForm(['flete_por_kilo' => 0.15])
-            ->assertDontSee('Falta el flete por kilo')
-            ->call('save')
-            ->assertHasNoFormErrors()
-            ->assertDispatched('lista-guardada');
-
-        $precios->dispatch('lista-guardada')->assertSee('$33.00')->assertDontSee('Falta el flete');
     }
 
     public function test_adds_and_removes_skus(): void
@@ -138,7 +196,8 @@ class ListaPrecioTest extends TestCase
 
     public function test_who_only_views_lists_sees_final_prices_and_cannot_change_them(): void
     {
-        $lista = ListaPrecio::factory()->create(['flete_por_kilo' => 0.15]);
+        $lista = ListaPrecio::factory()->create();
+        $this->franquiciado(0.15);
         $sku = Sku::factory()->create(['pvp' => 30, 'peso_kg' => 20]);
         $lista->skus()->attach($sku);
         // Facturación ve listas, pero no tiene permiso de SKU.

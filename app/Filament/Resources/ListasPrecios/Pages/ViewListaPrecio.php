@@ -20,12 +20,12 @@ class ViewListaPrecio extends ViewRecord
 
     public function getSubheading(): string
     {
-        return 'Precios para el consumidor final, con IVA y flete, al '.now('America/Guayaquil')->format('d/m/Y').'.';
+        return 'Precios para el consumidor final, con IVA y el flete del franquiciado elegido, al '.now('America/Guayaquil')->format('d/m/Y').'.';
     }
 
     public function form(Schema $schema): Schema
     {
-        return $schema->components([]);
+        return $schema->columns(1)->components(ListaPrecioResource::avisos());
     }
 
     protected function getHeaderActions(): array

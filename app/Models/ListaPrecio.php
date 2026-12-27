@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ClientType;
 use App\Enums\EstadoLista;
 use App\Support\Ciudad;
 use Database\Factories\ListaPrecioFactory;
@@ -13,16 +14,14 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 /**
- * Lista de precios para el consumidor final (el que compra a los franquiciados) de un local o ciudad: los SKU que
- * incluye y su flete por kilo. Lo que paga el franquiciado no sale de aquí.
- * El precio no se guarda: sale siempre del PVP y el volumen que el SKU tiene hoy.
+ * Lista de precios para el consumidor final (el que compra a los franquiciados) de una ciudad: los SKU que incluye.
+ * El flete sale de cada franquiciado y el precio no se guarda (ver PrecioConsumidor). Lo que paga el franquiciado no sale de aquí.
  *
  * @property string $nombre
  * @property ?string $ciudad
- * @property ?string $flete_por_kilo
  * @property EstadoLista $estado
  */
-#[Fillable(['nombre', 'ciudad', 'flete_por_kilo', 'estado'])]
+#[Fillable(['nombre', 'ciudad', 'estado'])]
 class ListaPrecio extends Model
 {
     /** @use HasFactory<ListaPrecioFactory> */
@@ -36,7 +35,6 @@ class ListaPrecio extends Model
     {
         return [
             'estado' => EstadoLista::class,
-            'flete_por_kilo' => 'decimal:3',
         ];
     }
 
@@ -67,31 +65,16 @@ class ListaPrecio extends Model
         return count($this->skus()->syncWithoutDetaching($this->skusFuera()->pluck('id'))['attached']);
     }
 
-    /** Flete de una unidad del SKU: su volumen por el flete por kilo. Null si falta alguno de los dos. */
-    public function flete(Sku $sku): ?float
+    /**
+     * Franquiciados activos de la ciudad de la lista, o todos si no tiene ciudad. Su flete por kilo es el de los precios.
+     *
+     * @return Builder<Cliente>
+     */
+    public function franquiciados(): Builder
     {
-        $volumen = $sku->peso();
-
-        return $this->flete_por_kilo === null || $volumen === null ? null : round($volumen * (float) $this->flete_por_kilo, 3);
-    }
-
-    /** PVP al consumidor final, con IVA y flete. Null si falta un dato para calcularlo. */
-    public function precio(Sku $sku): ?float
-    {
-        $pvp = $sku->precioConIva();
-        $flete = $this->flete($sku);
-
-        return $pvp === null || $flete === null ? null : round($pvp + $flete, 2);
-    }
-
-    /** Lo que hay que completar para tener el precio final. Null si no falta nada. */
-    public function loQueFalta(Sku $sku): ?string
-    {
-        return match (true) {
-            $sku->precioConIva() === null => 'Falta el PVP',
-            $sku->peso() === null => 'Falta el volumen',
-            $this->flete_por_kilo === null => 'Falta el flete',
-            default => null,
-        };
+        return Cliente::query()->vigentes()->with('user')->whereHas('user', fn (Builder $query): Builder => $query
+            ->active()
+            ->where('tipo_cliente', ClientType::Franquiciado)
+            ->when($this->ciudad, fn (Builder $query, string $ciudad): Builder => $query->where('ciudad', $ciudad)));
     }
 }
