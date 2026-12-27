@@ -38,21 +38,7 @@ class SkusTable
                 <span class="ayuda-toque">Toque una foto para verla en grande.</span>
                 HTML))
             ->columns([
-                ImageColumn::make('foto')
-                    ->label('Foto')
-                    ->disk(Sku::DISCO_FOTOS)
-                    ->checkFileExistence(false)
-                    ->state(fn (Sku $record): ?string => $record->fotoFaltante() === null ? $record->foto : null)
-                    ->placeholder(fn (Sku $record): ?string => User::veAvisosDeIt() ? $record->fotoFaltante() : null)
-                    ->extraAttributes(['style' => 'width: max-content; max-width: 10rem; white-space: normal; overflow-wrap: anywhere'])
-                    ->square()
-                    ->imageSize(56)
-                    ->alt(fn (Sku $record): string => "Ampliar la foto de {$record->nombre}")
-                    ->extraImgAttributes(fn (Sku $record): array => ['style' => 'cursor: zoom-in', 'x-tooltip' => self::vistaPrevia($record)])
-                    ->action(self::verFoto())
-                    // Sin foto no hay qué ampliar: la celda abre el SKU, como el resto de la fila.
-                    ->url(fn (Sku $record): ?string => $record->urlFoto() === null && auth()->user()->can('update', $record) ? SkuResource::getUrl('edit', ['record' => $record]) : null)
-                    ->disabledClick(fn (Sku $record): bool => $record->urlFoto() === null && auth()->user()->cannot('update', $record)),
+                self::columnaFoto(),
                 TextColumn::make('codigo')
                     ->label('Código')
                     ->searchable()
@@ -156,6 +142,26 @@ class SkusTable
             ->emptyStateIcon(Heroicon::OutlinedCube)
             ->emptyStateHeading('Todavía no hay SKU')
             ->emptyStateDescription('Cree el primero con "Crear SKU" o traiga todos juntos con "Cargar SKU".');
+    }
+
+    /** Miniatura que se amplía al pasar el mouse y se abre en grande al tocarla. */
+    public static function columnaFoto(): ImageColumn
+    {
+        return ImageColumn::make('foto')
+            ->label('Foto')
+            ->disk(Sku::DISCO_FOTOS)
+            ->checkFileExistence(false)
+            ->state(fn (Sku $record): ?string => $record->fotoFaltante() === null ? $record->foto : null)
+            ->placeholder(fn (Sku $record): ?string => User::veAvisosDeIt() ? $record->fotoFaltante() : null)
+            ->extraAttributes(['style' => 'width: max-content; max-width: 10rem; white-space: normal; overflow-wrap: anywhere'])
+            ->square()
+            ->imageSize(56)
+            ->alt(fn (Sku $record): string => "Ampliar la foto de {$record->nombre}")
+            ->extraImgAttributes(fn (Sku $record): array => ['style' => 'cursor: zoom-in', 'x-tooltip' => self::vistaPrevia($record)])
+            ->action(self::verFoto())
+            // Sin foto no hay qué ampliar: la celda abre el SKU, como el resto de la fila.
+            ->url(fn (Sku $record): ?string => $record->urlFoto() === null && auth()->user()->can('update', $record) ? SkuResource::getUrl('edit', ['record' => $record]) : null)
+            ->disabledClick(fn (Sku $record): bool => $record->urlFoto() === null && auth()->user()->cannot('update', $record));
     }
 
     /** La foto en grande: con clic, con el dedo o con el teclado. */

@@ -155,7 +155,7 @@ class RoleManagementTest extends TestCase
         $role->refresh();
         $this->assertSame('facturacion', $role->name);
         $this->assertSame('Facturación y caja', $role->etiqueta);
-        $this->assertPermissions(['oc.ver', 'oc.facturar', 'productos.ver', 'productos.gestionar'], $role);
+        $this->assertPermissions(['listas.ver', 'oc.ver', 'oc.facturar', 'productos.ver', 'productos.gestionar'], $role);
         $this->assertTrue($user->fresh()->can('productos.ver'));
         $this->assertFalse($user->fresh()->can('clientes.ver'));
     }
