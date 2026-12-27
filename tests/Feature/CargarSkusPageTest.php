@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\Presentaciones\Pages\ManagePresentaciones;
 use App\Filament\Resources\Skus\Pages\CargarSkus;
 use App\Filament\Resources\Skus\Pages\ListSkus;
 use App\Filament\Resources\Skus\SkuResource;
@@ -65,6 +66,25 @@ class CargarSkusPageTest extends TestCase
         $this->assertTrue(Sku::where('codigo', 'A-2')->exists());
         $this->assertTrue($ajeno->fresh()->exists);
         $this->assertSame(3, Sku::count());
+    }
+
+    public function test_only_it_sees_what_is_pending_to_confirm(): void
+    {
+        $archivos = fn (): array => ['archivos' => [$this->csv('productos.csv', "codigo,nombre,subcategoria_id\nA-1,Sellado,9\nA-2,Gorra,21\n")]];
+        $superusuario = User::factory()->superusuario()->create();
+
+        foreach ([[$this->empleado('gerente'), false], [$superusuario, false], [$this->empleado('it'), true]] as [$usuario, $ve]) {
+            $this->actingAs($usuario);
+            $carga = Livewire::test(CargarSkus::class)->fillForm($archivos())->call('revisar')->assertHasNoFormErrors()->assertSee('Cargar 2 SKU');
+            $presentaciones = Livewire::test(ManagePresentaciones::class);
+            $skus = Livewire::test(ListSkus::class);
+
+            foreach ([$carga, $presentaciones, $skus] as $pantalla) {
+                $ve ? $pantalla->assertSee('Volumen por revisar') : $pantalla->assertDontSee('Volumen por revisar');
+            }
+            $this->assertSame($ve, isset($carga->get('resultado')['volumenesPorRevisar']));
+            $this->assertSame($ve, $carga->get('resultado')['etiquetadas'] !== []);
+        }
     }
 
     public function test_files_changed_after_the_review_must_be_reviewed_again(): void

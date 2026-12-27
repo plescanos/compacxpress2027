@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Presentaciones;
 use App\Filament\Resources\Presentaciones\Pages\ManagePresentaciones;
 use App\Filament\Resources\Skus\Tables\SkusTable;
 use App\Models\Presentacion;
+use App\Models\User;
 use App\Support\Catalogo;
 use App\Support\PesoSku;
 use BackedEnum;
@@ -78,7 +79,8 @@ class PresentacionResource extends Resource
                 ->helperText('El flete por kilo se multiplica por este número. Se llena solo con lo que dice el nombre: "20Kg. Dispensador" es 20. De un galón para abajo siempre es 1. Puede corregirlo. Al cambiarlo, también cambia en los SKU que tenían el anterior; los que tienen otro propio lo conservan.'),
             Toggle::make('volumen_por_revisar')
                 ->label('Volumen por revisar')
-                ->helperText('Encendido: sus SKU salen en Observaciones al cargar un archivo. Apáguelo cuando el volumen esté confirmado.'),
+                ->visible(fn (): bool => User::veAvisosDeIt())
+                ->helperText('Encendido: sus SKU se listan aparte al cargar un archivo. Solo lo ve IT. Apáguelo cuando el volumen esté confirmado.'),
         ]);
     }
 
@@ -94,6 +96,7 @@ class PresentacionResource extends Resource
                     ->placeholder('Sin volumen fijo'),
                 TextColumn::make('volumen_por_revisar')
                     ->label('Observación')
+                    ->visible(fn (): bool => User::veAvisosDeIt())
                     ->badge()
                     ->color('warning')
                     ->state(fn (Presentacion $record): ?string => $record->volumen_por_revisar ? 'Volumen por revisar' : null),
@@ -105,6 +108,7 @@ class PresentacionResource extends Resource
             ->filters([
                 Filter::make('volumen_por_revisar')
                     ->label('Volumen por revisar')
+                    ->visible(fn (): bool => User::veAvisosDeIt())
                     ->query(fn (Builder $query): Builder => $query->where('volumen_por_revisar', true)),
             ])
             ->recordActions([

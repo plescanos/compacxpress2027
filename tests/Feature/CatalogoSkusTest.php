@@ -63,6 +63,7 @@ class CatalogoSkusTest extends TestCase
 
     public function test_changing_a_volume_updates_the_skus_that_followed_it(): void
     {
+        $this->actingAs(User::factory()->empresa()->create()->assignRole('it'));
         $sigue = Sku::factory()->create(['presentacion' => '20Kg. Sellado', 'peso_kg' => 20]);
         $propio = Sku::factory()->create(['presentacion' => '20Kg. Sellado', 'peso_kg' => 22]);
         $otra = Sku::factory()->create(['presentacion' => '1 Galón', 'peso_kg' => 20]);

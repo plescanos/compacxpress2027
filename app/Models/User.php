@@ -91,6 +91,12 @@ class User extends Authenticatable implements FilamentUser
         return $this->hasRole(Access::ROLE_IT);
     }
 
+    /** Datos por confirmar y avisos técnicos: solo los ve quien tiene el rol IT, ni siquiera un superusuario sin él. */
+    public static function veAvisosDeIt(): bool
+    {
+        return auth()->user()?->isIt() ?? false;
+    }
+
     /**
      * Puede cambiar el rol IT, asignarlo y editar a quien lo tiene: solo alguien de IT.
      * Si no queda ningún usuario de IT activo, un superusuario puede nombrar al primero.

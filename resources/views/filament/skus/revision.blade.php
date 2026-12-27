@@ -13,7 +13,8 @@
     $listas = [
         ['errores', $cargado ? 'Estas filas no se guardaron' : 'Estas filas no se guardarán', 'Corríjalas en su archivo y vuelva a subirlo. Las demás filas sí se guardan.', ['Fila', 'Código', 'Qué corregir']],
         ['cambiosDePrecio', $cargado ? 'Cambiaron de precio' : 'Cambiarán de precio', 'Precio sin IVA.', ['Fila', 'Código', 'Antes', 'Después']],
-        ['avisos', 'Observaciones', 'Estas filas sí se guardan, pero conviene revisarlas. Las de volumen puede encontrarlas después en la lista de SKU, con el filtro "Volumen por revisar".', ['Fila', 'Código', 'Observación']],
+        ['avisos', 'Observaciones', 'Estas filas sí se guardan, pero conviene revisarlas.', ['Fila', 'Código', 'Observación']],
+        ['volumenesPorRevisar', 'Volumen por revisar', 'Solo lo ve IT. Después puede encontrarlos en la lista de SKU, con el filtro "Volumen por revisar".', ['Fila', 'Código', 'Observación']],
     ];
 @endphp
 

@@ -56,6 +56,9 @@ final class ImportadorSkus
     /** @var list<array{0: int|string, 1: string, 2: string}> guardadas, pero con algo que revisar */
     public array $avisos = [];
 
+    /** @var list<array{0: int|string, 1: string, 2: string}> SKU con un volumen por confirmar; en pantalla, solo para IT */
+    public array $volumenesPorRevisar = [];
+
     /** @var array<string, int> subcategorías antiguas que no son un tamaño y pasan a etiqueta => SKU que las tenían */
     public array $etiquetadas = [];
 
@@ -201,7 +204,7 @@ final class ImportadorSkus
 
         if ($sku->datosPresentacion?->volumen_por_revisar) {
             $volumen = $sku->peso() === null ? 'sin volumen' : 'en '.(float) $sku->peso();
-            $this->aviso($numero, $sku->codigo, "Volumen por revisar: \"{$sku->datosPresentacion->nombre}\" tenía 1 en la tabla antigua, pero trae más. Quedó {$volumen}.");
+            $this->volumenesPorRevisar[] = [$numero, $sku->codigo, "\"{$sku->datosPresentacion->nombre}\" tenía 1 en la tabla antigua, pero trae más. Quedó {$volumen}."];
         }
 
         $fotoNueva = $this->copiarFoto($numero, $sku, $dato('foto'));

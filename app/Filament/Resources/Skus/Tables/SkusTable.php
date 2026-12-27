@@ -6,6 +6,7 @@ use App\Enums\EstadoSku;
 use App\Models\Etiqueta;
 use App\Models\Presentacion;
 use App\Models\Sku;
+use App\Models\User;
 use App\Support\Catalogo;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
@@ -103,6 +104,7 @@ class SkusTable
                     ->query(fn (Builder $query): Builder => $query->whereNull('precio_base')),
                 Filter::make('volumen_por_revisar')
                     ->label('Volumen por revisar')
+                    ->visible(fn (): bool => User::veAvisosDeIt())
                     ->query(fn (Builder $query): Builder => $query->whereIn('presentacion', Presentacion::query()->select('slug')->where('volumen_por_revisar', true))),
                 Filter::make('sin_peso')
                     ->label('Solo los que no tienen volumen')

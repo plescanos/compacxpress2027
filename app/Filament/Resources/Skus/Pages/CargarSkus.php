@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Skus\Pages;
 use App\Filament\Forms\Aviso;
 use App\Filament\Resources\Skus\SkuResource;
 use App\Models\Sku;
+use App\Models\User;
 use App\Support\CargaSkus;
 use App\Support\ImportadorSkus;
 use App\Support\LectorTabla;
@@ -89,7 +90,7 @@ class CargarSkus extends Page
             ->statePath('data')
             ->components([
                 Section::make('1. Elija los archivos')
-                    ->description('Puede usar la plantilla (botón de arriba) o las tablas del extranet antiguo.')
+                    ->description(fn (): string => User::veAvisosDeIt() ? 'Puede usar la plantilla (botón de arriba) o las tablas del extranet antiguo.' : 'Use la plantilla: descárguela con el botón de arriba y llene una fila por SKU.')
                     ->schema([
                         FileUpload::make('archivos')
                             ->label('Archivos .xlsx o .csv')
@@ -106,7 +107,7 @@ class CargarSkus extends Page
                                     $fail("\"{$value->getClientOriginalName()}\" no es .xlsx ni .csv. Si es un .xls, ábralo en Excel y guárdelo como .xlsx.");
                                 }
                             })
-                            ->helperText('Del extranet antiguo, suba juntas: productos, '.implode(', ', array_keys(CargaSkus::TABLAS)).'. Con ellas se convierten los números (categoria_id 5) en palabras (Cocina).'),
+                            ->helperText(fn (): ?string => User::veAvisosDeIt() ? 'Del extranet antiguo, suba juntas: productos, '.implode(', ', array_keys(CargaSkus::TABLAS)).'. Con ellas se convierten los números (categoria_id 5) en palabras (Cocina).' : null),
                     ]),
                 Section::make(fn (): string => $this->cargado ? '2. Resultado de la carga' : '2. Revise antes de guardar')
                     ->visible(fn (): bool => $this->resultado !== null)
@@ -233,14 +234,20 @@ class CargarSkus extends Page
         return collect($archivos)->map(fn (TemporaryUploadedFile $archivo): string => $archivo->getFilename())->sort()->implode('|');
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * Llega al navegador, así que lo que es solo para IT no se incluye para los demás.
+     *
+     * @return array<string, mixed>
+     */
     private function resumir(ImportadorSkus $importador): array
     {
+        $esIt = User::veAvisosDeIt();
+
         return [
             'totales' => $importador->totales,
-            'etiquetadas' => $importador->etiquetadas,
+            'etiquetadas' => $esIt ? $importador->etiquetadas : [],
             'tablasQueFaltan' => $importador->tablasQueFaltan,
-            ...collect(['errores', 'avisos', 'cambiosDePrecio'])->mapWithKeys(fn (string $lista): array => [$lista => [
+            ...collect(['errores', 'avisos', 'cambiosDePrecio', ...($esIt ? ['volumenesPorRevisar'] : [])])->mapWithKeys(fn (string $lista): array => [$lista => [
                 'total' => count($importador->{$lista}),
                 'filas' => array_slice($importador->{$lista}, 0, self::MAXIMO_FILAS),
             ]])->all(),
