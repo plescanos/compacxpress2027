@@ -3,88 +3,150 @@
 namespace App\Filament\Resources\Skus\Tables;
 
 use App\Enums\EstadoSku;
-use App\Enums\TipoSku;
+use App\Filament\Resources\Skus\SkuResource;
+use App\Models\Etiqueta;
+use App\Models\Presentacion;
 use App\Models\Sku;
+use App\Models\User;
 use App\Support\Catalogo;
+use App\Support\Mayusculas;
+use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
+use Filament\Support\Colors\Color;
+use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\HtmlString;
+use Illuminate\Support\Js;
+use Illuminate\Support\Str;
 
 class SkusTable
 {
     public static function configure(Table $table): Table
     {
         return $table
+            ->description(new HtmlString(<<<'HTML'
+                <style>.ayuda-toque { display: none } @media (hover: none) { .ayuda-mouse { display: none } .ayuda-toque { display: inline } }</style>
+                <span class="ayuda-mouse">Pase el mouse sobre una foto para ampliarla y haga clic para verla en grande.</span>
+                <span class="ayuda-toque">Toque una foto para verla en grande.</span>
+                HTML))
             ->columns([
                 ImageColumn::make('foto')
                     ->label('Foto')
                     ->disk(Sku::DISCO_FOTOS)
                     ->checkFileExistence(false)
+                    ->state(fn (Sku $record): ?string => $record->fotoFaltante() === null ? $record->foto : null)
+                    ->placeholder(fn (Sku $record): ?string => User::veAvisosDeIt() ? $record->fotoFaltante() : null)
+                    ->extraAttributes(['style' => 'width: max-content; max-width: 10rem; white-space: normal; overflow-wrap: anywhere'])
                     ->square()
-                    ->imageSize(40),
+                    ->imageSize(56)
+                    ->alt(fn (Sku $record): string => "Ampliar la foto de {$record->nombre}")
+                    ->extraImgAttributes(fn (Sku $record): array => ['style' => 'cursor: zoom-in', 'x-tooltip' => self::vistaPrevia($record)])
+                    ->action(self::verFoto())
+                    // Sin foto no hay qué ampliar: la celda abre el SKU, como el resto de la fila.
+                    ->url(fn (Sku $record): ?string => $record->urlFoto() === null && auth()->user()->can('update', $record) ? SkuResource::getUrl('edit', ['record' => $record]) : null)
+                    ->disabledClick(fn (Sku $record): bool => $record->urlFoto() === null && auth()->user()->cannot('update', $record)),
                 TextColumn::make('codigo')
                     ->label('Código')
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('nombre')
                     ->label('Nombre')
-                    ->description(fn (Sku $record): ?string => $record->presentacion)
-                    ->searchable(['nombre', 'presentacion'])
+                    ->description(fn (Sku $record): ?string => $record->datosPresentacion?->nombre)
+                    ->searchable(query: Mayusculas::buscar('nombre'))
                     ->sortable()
                     ->wrap(),
-                TextColumn::make('tipo')
-                    ->label('Tipo')
-                    ->badge(),
-                TextColumn::make('categoria')
+                TextColumn::make('datosCategoria.nombre')
                     ->label('Categoría')
+                    ->badge()
+                    ->color(fn (Sku $record): string|array => $record->datosCategoria?->color === null ? 'gray' : Color::hex("#{$record->datosCategoria->color}"))
                     ->placeholder('—')
                     ->searchable()
-                    ->sortable(),
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => $query->ordenados($direction)),
+                TextColumn::make('etiquetas.nombre')
+                    ->label('Etiquetas')
+                    ->badge()
+                    ->color('info')
+                    ->placeholder('—')
+                    ->searchable()
+                    ->wrap()
+                    ->toggleable(),
+                TextColumn::make('caracteristicas')
+                    ->label('Características')
+                    ->state(fn (Sku $record): array => Sku::textosDeCaracteristicas($record->caracteristicas)->all())
+                    ->listWithLineBreaks()
+                    ->placeholder('—')
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->conCaracteristica(
+                        fn (string $texto): bool => str_contains(Str::lower(Str::ascii($texto)), Str::lower(Str::ascii($search))),
+                    ))
+                    ->toggleable(),
                 TextColumn::make('marca')
                     ->label('Marca')
                     ->placeholder('—')
                     ->searchable()
                     ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('precio')
-                    ->label('Precio sin IVA')
-                    ->state(fn (Sku $record): ?string => self::dinero($record->precio()))
-                    ->description(fn (Sku $record): ?string => ($total = self::total($record->precioConIva())) === null ? null : "{$total} con IVA")
-                    ->placeholder('Falta un dato')
+                    ->label('PVP con IVA')
+                    ->state(fn (Sku $record): ?string => self::total($record->precioConIva()))
+                    ->description(fn (Sku $record): ?string => ($total = self::total($record->precioSinIva())) === null ? null : "{$total} sin IVA")
+                    ->placeholder('Sin precio')
                     ->alignEnd(),
                 TextColumn::make('peso')
-                    ->label('Peso')
+                    ->label('Volumen flete')
                     ->badge(fn (Sku $record): bool => $record->peso() === null)
-                    ->state(fn (Sku $record): string => ($peso = $record->peso()) === null ? 'Sin peso' : self::numero($peso).' kg')
+                    ->state(fn (Sku $record): string => ($peso = $record->peso()) === null ? 'Sin volumen' : self::numero($peso))
                     ->color(fn (Sku $record): ?string => $record->peso() === null ? 'warning' : null)
-                    ->tooltip(fn (Sku $record): ?string => $record->peso() === null ? 'Sin el peso no se puede calcular el transporte.' : null)
+                    ->tooltip(fn (Sku $record): ?string => $record->peso() === null ? 'Sin el volumen no se puede calcular el transporte.' : null)
                     ->alignEnd(),
                 TextColumn::make('estado')
                     ->label('Estado')
                     ->badge(),
             ])
-            ->defaultSort('nombre')
+            ->defaultSort(fn (Builder $query): Builder => $query->ordenados())
             ->filters([
                 SelectFilter::make('estado')
                     ->label('Estado')
                     ->options(EstadoSku::class),
-                SelectFilter::make('tipo')
-                    ->label('Tipo')
-                    ->options(TipoSku::class),
                 SelectFilter::make('categoria')
                     ->label('Categoría')
                     ->options(fn (): array => Catalogo::opciones('categoria')),
+                SelectFilter::make('presentacion')
+                    ->label('Presentación')
+                    ->options(fn (): array => Catalogo::opciones('presentacion')),
                 SelectFilter::make('marca')
                     ->label('Marca')
                     ->options(fn (): array => Catalogo::opciones('marca')),
+                SelectFilter::make('etiquetas')
+                    ->label('Etiquetas')
+                    ->multiple()
+                    ->options(fn (): array => Etiqueta::enUso())
+                    ->query(fn (Builder $query, array $data): Builder => blank($data['values'] ?? null)
+                        ? $query
+                        : $query->whereHas('etiquetas', fn (Builder $etiquetas): Builder => $etiquetas->whereIn('slug', $data['values']))),
+                SelectFilter::make('caracteristicas')
+                    ->label('Características')
+                    ->multiple()
+                    ->options(fn (): array => self::caracteristicasEnUso())
+                    ->query(fn (Builder $query, array $data): Builder => blank($data['values'] ?? null)
+                        ? $query
+                        : $query->conCaracteristica(fn (string $texto): bool => in_array($texto, $data['values'], true))),
+                Filter::make('sin_precio')
+                    ->label('Solo los que no tienen precio')
+                    ->query(fn (Builder $query): Builder => $query->whereNull('pvp')),
+                Filter::make('volumen_por_revisar')
+                    ->label('Volumen por revisar')
+                    ->visible(fn (): bool => User::veAvisosDeIt())
+                    ->query(fn (Builder $query): Builder => $query->whereIn('presentacion', Presentacion::query()->select('slug')->where('volumen_por_revisar', true))),
                 Filter::make('sin_peso')
-                    ->label('Solo los que no tienen peso')
-                    ->query(fn (Builder $query): Builder => $query->where('tipo', TipoSku::Simple)->whereNull('peso_kg')),
+                    ->label('Solo los que no tienen volumen')
+                    ->query(fn (Builder $query): Builder => $query->whereNull('peso_kg')),
             ])
             ->recordActions([
                 ViewAction::make()
@@ -93,7 +155,35 @@ class SkusTable
             ])
             ->emptyStateIcon(Heroicon::OutlinedCube)
             ->emptyStateHeading('Todavía no hay SKU')
-            ->emptyStateDescription('Empiece por los productos. Los kits se arman después, eligiendo productos ya creados.');
+            ->emptyStateDescription('Cree el primero con "Crear SKU" o traiga todos juntos con "Cargar SKU".');
+    }
+
+    /** La foto en grande: con clic, con el dedo o con el teclado. */
+    private static function verFoto(): Action
+    {
+        return Action::make('verFoto')
+            ->modalHeading(fn (Sku $record): string => $record->nombre)
+            ->modalDescription(fn (Sku $record): string => implode(' · ', array_filter([$record->codigo, $record->datosPresentacion?->nombre])))
+            ->modalContent(fn (Sku $record): View => view('filament.skus.foto', ['sku' => $record]))
+            ->modalWidth(Width::TwoExtraLarge)
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel('Cerrar');
+    }
+
+    /** Foto mediana al pasar el mouse, a la izquierda para no tapar los datos de la fila. En pantallas táctiles no sale: ahí se toca para verla en grande. */
+    private static function vistaPrevia(Sku $sku): string
+    {
+        $imagen = Js::from('<img src="'.e($sku->urlFoto()).'" alt="" style="width: 16rem; height: 16rem; object-fit: contain">');
+
+        return "{ content: {$imagen}, allowHTML: true, theme: \$store.theme, placement: 'left', delay: [150, 0], touch: false }";
+    }
+
+    /** @return array<string, string> */
+    private static function caracteristicasEnUso(): array
+    {
+        return Sku::query()->whereNotNull('caracteristicas')->distinct()->pluck('caracteristicas')
+            ->flatMap(fn (array $pares): array => Sku::textosDeCaracteristicas($pares)->all())
+            ->unique()->sort()->mapWithKeys(fn (string $texto): array => [$texto => $texto])->all();
     }
 
     /** $12.50, o con el tercer decimal solo si lo tiene. */

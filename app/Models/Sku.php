@@ -3,42 +3,47 @@
 namespace App\Models;
 
 use App\Enums\EstadoSku;
-use App\Enums\PrecioKit;
 use App\Enums\PrecioPor;
 use App\Enums\TarifaIva;
-use App\Enums\TipoSku;
+use App\Support\Caracteristicas;
+use App\Support\Catalogo;
+use App\Support\Mayusculas;
+use App\Support\PesoSku;
 use Database\Factories\SkuFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
-use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Http\File;
+use Illuminate\Support\Collection as Lista;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
- * Lo que se vende: un producto o un kit de varios.
+ * Lo que se vende, sea un solo producto o varios juntos.
  *
- * El precio y el peso se leen siempre con precio(), precioConIva() y peso(), nunca de las columnas:
- * en un kit salen de sus componentes y, si el precio es por kilo o litro, dependen del contenido.
+ * El precio y el peso se leen siempre con precioConIva(), precioSinIva() y peso(), nunca de las columnas:
+ * si el precio es por kilo o litro, depende del contenido.
  *
  * @property string $codigo
  * @property string $nombre
- * @property TipoSku $tipo
  * @property EstadoSku $estado
- * @property ?string $precio_base
+ * @property ?string $pvp con IVA incluido
  * @property PrecioPor $precio_por
  * @property ?string $contenido
- * @property ?PrecioKit $precio_kit
  * @property TarifaIva $iva
  * @property ?string $peso_kg
  * @property ?string $foto
+ * @property ?string $foto_archivo nombre del archivo que trajo la carga
+ * @property ?list<array{nombre: string, valor: string}> $caracteristicas
  */
 #[Fillable([
-    'codigo', 'nombre', 'descripcion', 'tipo', 'estado', 'categoria', 'presentacion', 'marca', 'grupo',
-    'precio_base', 'precio_por', 'contenido', 'precio_kit', 'iva', 'pvp_base', 'peso_kg', 'foto', 'legacy_id',
+    'codigo', 'nombre', 'descripcion', 'estado', 'categoria', 'presentacion', 'marca', 'grupo', 'caracteristicas',
+    'pvp', 'precio_por', 'contenido', 'iva', 'peso_kg', 'foto', 'foto_archivo', 'legacy_id',
 ])]
 class Sku extends Model
 {
@@ -51,7 +56,6 @@ class Sku extends Model
     protected $table = 'skus';
 
     protected $attributes = [
-        'tipo' => 'simple',
         'estado' => 'activo',
         'precio_por' => 'unidad',
         'iva' => 'general',
@@ -60,40 +64,30 @@ class Sku extends Model
     protected function casts(): array
     {
         return [
-            'tipo' => TipoSku::class,
             'estado' => EstadoSku::class,
             'precio_por' => PrecioPor::class,
-            'precio_kit' => PrecioKit::class,
             'iva' => TarifaIva::class,
-            'precio_base' => 'decimal:3',
+            'pvp' => 'decimal:3',
             'contenido' => 'decimal:3',
-            'pvp_base' => 'decimal:3',
             'peso_kg' => 'decimal:3',
+            'caracteristicas' => 'json:unicode',
         ];
     }
 
     protected static function booted(): void
     {
-        // Deja vacío lo que no corresponde al tipo, para que no quede un dato viejo que confunda.
         static::saving(function (Sku $sku): void {
-            if ($sku->esKit()) {
-                $sku->precio_kit ??= PrecioKit::Suma;
-                $sku->precio_por = PrecioPor::Unidad;
-                $sku->peso_kg = null;
-            } else {
-                $sku->precio_kit = null;
-            }
-            if ($sku->sumaComponentes()) {
-                $sku->precio_base = null;
-            }
             if ($sku->precio_por === PrecioPor::Unidad) {
                 $sku->contenido = null;
             }
-        });
-
-        static::saved(function (Sku $sku): void {
-            if (! $sku->esKit()) {
-                $sku->componentes()->delete();
+            foreach (Catalogo::COLUMNAS as $columna) {
+                if ($sku->isDirty($columna)) {
+                    $sku->{$columna} = Catalogo::registrar($columna, $sku->{$columna});
+                }
+            }
+            if ($sku->isDirty('caracteristicas')) {
+                $conocidas = Caracteristicas::conocidas();
+                $sku->caracteristicas = Caracteristicas::normalizar($sku->caracteristicas, $conocidas) ?: null;
             }
         });
 
@@ -111,6 +105,11 @@ class Sku extends Model
         return Attribute::set(fn (?string $value): ?string => self::normalizarCodigo($value));
     }
 
+    protected function nombre(): Attribute
+    {
+        return Attribute::set(fn (?string $value): ?string => Mayusculas::texto($value));
+    }
+
     /** Mayúsculas y sin espacios de más: "ab-10 " y "AB-10" son el mismo código. */
     public static function normalizarCodigo(?string $codigo): ?string
     {
@@ -119,16 +118,105 @@ class Sku extends Model
         return $limpio === '' ? null : $limpio;
     }
 
-    /** SKU que contiene el kit, con su cantidad. */
-    public function componentes(): HasMany
+    /**
+     * El siguiente código libre: AB-09 → AB-10; si no termina en número, DS-GAL → DS-GAL-2.
+     *
+     * @param  list<string>  $ocupados  otros códigos que tampoco se pueden usar
+     */
+    public static function siguienteCodigo(string $codigo, array $ocupados = []): string
     {
-        return $this->hasMany(SkuComponente::class, 'kit_id');
+        $codigo = (string) self::normalizarCodigo($codigo);
+        [$base, $numero, $cifras] = preg_match('/^(.*?)(\d{1,9})$/u', $codigo, $partes)
+            ? [$partes[1], (int) $partes[2], strlen($partes[2])]
+            : [$codigo.'-', 1, 1];
+
+        do {
+            $siguiente = $base.str_pad((string) ++$numero, $cifras, '0', STR_PAD_LEFT);
+        } while (in_array($siguiente, $ocupados, true) || self::query()->where('codigo', $siguiente)->exists());
+
+        return $siguiente;
     }
 
-    /** Kits que contienen este SKU. */
-    public function kits(): BelongsToMany
+    /**
+     * Los otros SKU con el mismo nombre, sin contar mayúsculas ni tildes.
+     *
+     * @return Collection<int, self>
+     */
+    public static function conNombre(?string $nombre, ?self $excepto = null): Collection
     {
-        return $this->belongsToMany(self::class, 'sku_componentes', 'componente_id', 'kit_id')->withPivot('cantidad');
+        $clave = Catalogo::slug((string) $nombre);
+
+        if ($clave === '') {
+            return new Collection;
+        }
+
+        $ids = self::query()
+            ->when($excepto, fn (Builder $query, self $sku): Builder => $query->whereKeyNot($sku->getKey()))
+            ->pluck('nombre', 'id')
+            ->filter(fn (string $otro): bool => Catalogo::slug($otro) === $clave)
+            ->keys();
+
+        return self::query()->findMany($ids);
+    }
+
+    /** Categoría con su nombre, orden y color; `categoria` es solo el slug. */
+    public function datosCategoria(): BelongsTo
+    {
+        return $this->belongsTo(Categoria::class, 'categoria', 'slug');
+    }
+
+    /** Presentación con su nombre y contenido; `presentacion` es solo el slug. */
+    public function datosPresentacion(): BelongsTo
+    {
+        return $this->belongsTo(Presentacion::class, 'presentacion', 'slug');
+    }
+
+    public function etiquetas(): BelongsToMany
+    {
+        return $this->belongsToMany(Etiqueta::class, 'etiqueta_sku', 'sku_id', 'etiqueta', 'id', 'slug')->orderBy('nombre');
+    }
+
+    /**
+     * Deja solo estas etiquetas o, con $conservar, las suma a las que tiene. Crea las que falten.
+     *
+     * @param  iterable<string>  $textos
+     * @return bool si cambió algo
+     */
+    public function etiquetar(iterable $textos, bool $conservar = false): bool
+    {
+        $cambios = $this->etiquetas()->sync(Etiqueta::registrar($textos), detaching: ! $conservar);
+        $this->unsetRelation('etiquetas');
+
+        return $cambios['attached'] !== [] || $cambios['detached'] !== [];
+    }
+
+    /** SKU con esta etiqueta, por su slug o su nombre. */
+    public function scopeConEtiqueta(Builder $query, string $etiqueta): Builder
+    {
+        return $query->whereHas('etiquetas', fn (Builder $etiquetas): Builder => $etiquetas->where('slug', Catalogo::slug($etiqueta)));
+    }
+
+    /**
+     * SKU con alguna característica que cumple la condición.
+     *
+     * @param  callable(string): bool  $cumple  recibe el texto "Tapa: Con dispensador"
+     */
+    public function scopeConCaracteristica(Builder $query, callable $cumple): Builder
+    {
+        // Se comparan los textos guardados completos: así no depende de cómo busca cada base dentro de un JSON.
+        $guardados = self::query()->toBase()->whereNotNull('caracteristicas')->distinct()->pluck('caracteristicas')
+            ->filter(fn (string $json): bool => self::textosDeCaracteristicas(json_decode($json, true))->contains($cumple));
+
+        return $query->whereIn('caracteristicas', $guardados);
+    }
+
+    /**
+     * @param  ?list<array{nombre: string, valor: string}>  $pares
+     * @return Lista<int, string> "Tapa: Con dispensador"
+     */
+    public static function textosDeCaracteristicas(?array $pares): Lista
+    {
+        return collect($pares)->map(fn (array $par): string => Caracteristicas::texto([$par]));
     }
 
     public function scopeActivos(Builder $query): Builder
@@ -136,79 +224,75 @@ class Sku extends Model
         return $query->where('estado', EstadoSku::Activo);
     }
 
-    public function esKit(): bool
+    /** Como en un catálogo: por el orden de su categoría, luego el de su presentación y luego por nombre. */
+    public function scopeOrdenados(Builder $query, string $direccion = 'asc'): Builder
     {
-        return $this->tipo === TipoSku::Kit;
+        return $query
+            ->orderByRaw('categoria is null')
+            ->orderBy(Categoria::query()->select('orden')->whereColumn('slug', 'skus.categoria'), $direccion)
+            ->orderByRaw('presentacion is null')
+            ->orderBy(Presentacion::query()->select('orden')->whereColumn('slug', 'skus.presentacion'))
+            ->orderBy('nombre');
     }
 
-    public function sumaComponentes(): bool
+    /** PVP de una unidad del SKU, con IVA incluido. Null si falta un dato para calcularlo. */
+    public function precioConIva(): ?float
     {
-        return $this->esKit() && $this->precio_kit !== PrecioKit::Propio;
-    }
-
-    /** Precio de una unidad del SKU, sin IVA. Null si falta un dato para calcularlo. */
-    public function precio(): ?float
-    {
-        if ($this->sumaComponentes()) {
-            return $this->sumar(fn (Sku $sku): ?float => $sku->precio());
-        }
-        if ($this->precio_base === null) {
+        if ($this->pvp === null) {
             return null;
         }
         if ($this->precio_por === PrecioPor::Unidad) {
-            return (float) $this->precio_base;
+            return (float) $this->pvp;
         }
 
-        return $this->contenido === null ? null : round((float) $this->precio_base * (float) $this->contenido, 3);
+        return $this->contenido === null ? null : round((float) $this->pvp * (float) $this->contenido, 3);
     }
 
-    /** En un kit que suma, cada componente aporta con su propia tarifa de IVA. */
-    public function precioConIva(): ?float
+    /** El mismo precio con el IVA desagregado. */
+    public function precioSinIva(): ?float
     {
-        if ($this->sumaComponentes()) {
-            return $this->sumar(fn (Sku $sku): ?float => $sku->precioConIva());
-        }
+        $precio = $this->precioConIva();
 
-        $precio = $this->precio();
-
-        return $precio === null ? null : round($precio * (1 + $this->iva->porcentaje() / 100), 3);
+        return $precio === null ? null : round($precio / $this->iva->factor(), 3);
     }
 
-    /** Kilos de una unidad del SKU, para calcular el flete. Null si falta el peso de algo. */
+    /** Volumen de una unidad del SKU, por el que se multiplica el flete por kilo: 1 hasta un galón. Null si no se conoce. */
     public function peso(): ?float
     {
-        if ($this->esKit()) {
-            return $this->sumar(fn (Sku $sku): ?float => $sku->peso());
-        }
-
-        return $this->peso_kg === null ? null : (float) $this->peso_kg;
+        return PesoSku::volumen($this->peso_kg === null ? null : (float) $this->peso_kg);
     }
 
-    /** Lo que costarían los componentes por separado, sin IVA. */
-    public function precioPorSeparado(): ?float
+    /** Null si no tiene foto o el archivo no está. */
+    public function urlFoto(): ?string
     {
-        return $this->sumar(fn (Sku $sku): ?float => $sku->precio());
+        return filled($this->foto) && $this->fotoFaltante() === null ? Storage::disk(self::DISCO_FOTOS)->url($this->foto) : null;
     }
 
-    /** @param  callable(Sku): ?float  $valor */
-    private function sumar(callable $valor): ?float
+    /** Nombre del archivo de foto que le corresponde, si la foto no está en el disco. */
+    public function fotoFaltante(): ?string
     {
-        if ($this->componentes->isEmpty()) {
+        if (filled($this->foto) && Storage::disk(self::DISCO_FOTOS)->exists($this->foto)) {
             return null;
         }
 
-        $total = 0.0;
+        return $this->foto_archivo ?? (filled($this->foto) ? basename($this->foto) : null);
+    }
 
-        foreach ($this->componentes as $linea) {
-            $unitario = $linea->componente === null ? null : $valor($linea->componente);
+    public static function esFoto(string $ruta): bool
+    {
+        return is_file($ruta) && in_array(mime_content_type($ruta), ['image/jpeg', 'image/png', 'image/webp'], true);
+    }
 
-            if ($unitario === null) {
-                return null;
-            }
-
-            $total += $unitario * $linea->cantidad;
+    /** Copia el archivo como foto del SKU. El original no cambia. */
+    public function ponerFoto(string $ruta): bool
+    {
+        if (! self::esFoto($ruta)) {
+            return false;
         }
 
-        return round($total, 3);
+        $nombre = "importado-{$this->id}.".Str::lower(pathinfo($ruta, PATHINFO_EXTENSION));
+        Storage::disk(self::DISCO_FOTOS)->putFileAs('skus', new File($ruta), $nombre);
+
+        return $this->update(['foto' => "skus/{$nombre}"]);
     }
 }

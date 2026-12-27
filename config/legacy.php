@@ -44,8 +44,8 @@ return [
     // esos clientes se importan sin asesor. Ponga null si ese usuario sí es asesor de verdad.
     'asesor_id_por_defecto' => 1,
 
-    // Productos: esta categoría (dispensador) tenía el precio por kilo o litro, no por envase.
-    'categoria_granel_id' => 8,
+    // Subcategorías que no son un tamaño: en lugar de presentación, pasan a ser etiquetas del SKU.
+    'subcategorias_sin_tamano' => [12 => 'Promoción', 13 => 'Microlimpia', 15 => 'Envases', 17 => 'Varios', 20 => 'Bamboo Simile', 21 => 'Merchandising'],
     // Porcentajes de `productos.iva_prod` que equivalen a la tarifa general (12 % era la anterior).
     'iva_general' => [12.0, 15.0],
 

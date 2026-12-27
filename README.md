@@ -9,7 +9,7 @@ Nueva versión del extranet de Compac, reescrita en **Laravel 13 + Filament 5** 
 | 1 | Acceso: usuarios, roles, paneles, importación de usuarios antiguos | Listo para revisión |
 | 2 | Gestión de roles y permisos | Listo para revisión |
 | 3 | Clientes y portada del portal | Listo para revisión |
-| 4 | SKU: productos y kits | Listo para revisión |
+| 4 | SKU | Listo para revisión |
 | 5 | Órdenes de compra (aprobación → producción → facturación → despacho) | Pendiente |
 | 6 | Precios y listas de precios | Pendiente (se define después) |
 
@@ -47,15 +47,33 @@ La portada de `/portal` muestra los accesos del cliente. Se definen en `App\Fila
 
 ## SKU
 
-Un SKU es lo que se vende: un producto o un kit de varios. Se administran en `/admin/skus`: `productos.ver` permite consultarlos y `productos.gestionar`, crearlos y editarlos. No se borran, se desactivan.
+Un SKU es lo que se vende, sea un solo producto o varios juntos: no hay tipos, y lo que trae se escribe en su descripción. Se administran en `/admin/skus`: `productos.ver` permite consultarlos y `productos.gestionar`, crearlos y editarlos. No se borran, se desactivan.
 
-- El precio y el peso se leen con `Sku::precio()`, `precioConIva()` y `peso()`, no de las columnas: un kit los calcula desde sus componentes y, si el precio es por kilo o litro, se multiplica por el contenido del envase.
-- Cada kit usa la suma de sus componentes o un precio propio (`skus.precio_kit`). Un kit no puede contener otro kit.
-- El peso va en kilos. `App\Support\PesoSku` lo propone desde el contenido o la presentación con la regla de la fábrica (1 litro = 1 kilo, 1 galón = 3.785 kg), igual para todos los líquidos. Un peso ya escrito o importado no se cambia.
+- El precio y el peso se leen con `Sku::precioConIva()`, `precioSinIva()` y `peso()`, no de las columnas: si el precio es por kilo o litro, se multiplica por el contenido del envase.
+- Dos SKU pueden llamarse igual solo si los distingue la presentación, el peso, la venta a granel, la marca o cualquier característica (`App\Support\Diferencial`). El código nunca se repite.
+- El peso va en kilos. `App\Support\PesoSku` lo propone desde el contenido o la presentación con la regla de la fábrica (1 litro = 1 kilo, 1 galón = 3.785 kg), igual para todos los líquidos. Un peso ya escrito o importado no se cambia. De ahí sale el volumen para el flete, que devuelven `Sku::peso()` y cada presentación: 1 hasta un galón y los kilos reales de ahí en adelante.
 - El IVA se guarda como `general` o `cero`. El porcentaje general está en `config/skus.php` (`IVA_GENERAL` en `.env`).
-- Categoría, presentación, marca y grupo son texto, sin tablas aparte: el formulario sugiere los ya usados y permite agregar otros.
-- Las fotos se guardan en `storage/app/public/skus`. Una sola vez por instalación: `php artisan storage:link`.
-- `php artisan legacy:importar-skus [--dry-run] [--fotos=/ruta/images/pc/productos]` importa los productos del extranet antiguo. Es repetible y solo lee la base antigua, pero reemplaza lo editado aquí.
+- Categorías y presentaciones tienen tabla, porque llevan orden, color o contenido, y se editan en `/admin/categorias` y `/admin/presentaciones`. El SKU guarda su slug (`cuidado_corporal`), que no cambia aunque se les cambie el nombre, y solo se borran si ningún SKU las usa. Su `orden` es el de los filtros y el de la lista de SKU (`Sku::ordenados()`). Marca y grupo son texto. El formulario sugiere las que hay y permite agregar otras.
+- Un SKU puede tener varias etiquetas (`Sku::etiquetas()`, `Sku::conEtiqueta('promocion')`) para buscar y filtrar. Se crean al escribirlas y se sugieren mientras algún SKU las use.
+- Las fotos se guardan en `storage/app/public/skus`. Una sola vez por instalación: `php artisan storage:link`. La carga guarda además el nombre del archivo (`img_file`) en `foto_archivo`; mientras falte la foto, la lista de SKU se lo muestra a IT. `php artisan skus:enlazar-fotos` copia a cada SKU sin foto la suya desde `storage/app/public/images_skus` (o la carpeta que se indique), sin tocar los originales; con `--nombres=productos.csv` toma antes de esa tabla solo `img_file`.
+
+### Cargar SKU en bloque
+
+En `/admin/skus`, el botón **Cargar SKU** (permiso `productos.cargar`) recibe los archivos, muestra una revisión sin guardar y carga solo al confirmar. Ahí mismo se descarga la plantilla. Las fotos se cargan solo con el comando, que sigue las mismas reglas:
+
+```bash
+php artisan skus:cargar ~/Downloads/productos --probar   # revisa y no guarda
+php artisan skus:cargar ~/Downloads/productos --fotos=/ruta/images/pc/productos
+```
+
+- Recibe un `.csv`, un `.xlsx` o una carpeta con `productos.csv` y las tablas antiguas `categoria_productos`, `subcategoria_productos`, `marca`, `status_producto`, `grupo_sku` y `peso_sku`, con las que convierte los ids en palabras.
+- Acepta las columnas de la tabla `productos` o nombres sencillos: `codigo`, `nombre`, `descripcion`, `categoria`, `presentacion`, `marca`, `grupo`, `caracteristicas` (`Tapa: Normal; Color: Rojo`), `estado`, `pvp` (con IVA incluido; si viene sin IVA, `precio_sin_iva`), `precio_por`, `contenido`, `iva`, `peso_kg` (o `volumen`), `foto`, `etiquetas` (varias, separadas por coma).
+- Repetirla actualiza por id antiguo o por código, sin duplicar. Una columna ausente o una celda vacía no cambia el SKU.
+- Las filas con error (sin código, código repetido, precio no válido) se listan y no se guardan; las demás sí.
+- En la tabla antigua, el precio sale de `pvp_sku_base`, por envase completo y con IVA. `precio_unit_base`, `factor_precio` y `mod_pvp` eran del cálculo antiguo y se ignoran. Un SKU sin precio, o con `pvp_sku_base` en 0, se guarda sin precio y la carga dice cuántos son.
+- Las presentaciones con `volumen_por_revisar` se listan aparte al cargar hasta que se confirme su volumen en `/admin/presentaciones`. Los datos por confirmar y avisos técnicos solo se muestran al rol IT: use `User::veAvisosDeIt()`.
+- Las subcategorías que no son una presentación (`subcategorias_sin_tamano` en `config/legacy.php`: Promoción, Envases, Varios...) pasan a ser etiquetas.
+- Para leer directo de la base antigua (un volcado SQL cargado en la conexión `legacy`): `php artisan legacy:importar-skus [--dry-run] [--fotos=...]`, con las mismas reglas.
 
 ## Instalación local
 

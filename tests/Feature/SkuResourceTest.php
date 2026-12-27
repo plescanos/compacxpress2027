@@ -3,10 +3,8 @@
 namespace Tests\Feature;
 
 use App\Enums\EstadoSku;
-use App\Enums\PrecioKit;
 use App\Enums\PrecioPor;
 use App\Enums\TarifaIva;
-use App\Enums\TipoSku;
 use App\Filament\Resources\Skus\Pages\CreateSku;
 use App\Filament\Resources\Skus\Pages\EditSku;
 use App\Filament\Resources\Skus\Pages\ListSkus;
@@ -18,9 +16,9 @@ use App\Support\PesoSku;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\Repeater;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -53,20 +51,19 @@ class SkuResourceTest extends TestCase
                 'codigo' => ' ds-01 ',
                 'categoria' => 'Cocina',
                 'presentacion' => 'Galón',
-                'precio_base' => 12.345,
+                'pvp' => 12.345,
                 'peso_kg' => 4.2,
                 'foto' => UploadedFile::fake()->image('foto.jpg'),
             ])
-            ->assertSee('Precio de venta: $12.345 sin IVA, $14.20 con IVA')
+            ->assertSee('PVP: $12.35 con IVA = $10.74 + $1.61 de IVA')
             ->call('create')
             ->assertHasNoFormErrors()
             ->assertRedirect(SkuResource::getUrl('index'));
 
         $sku = Sku::sole();
         $this->assertSame('DS-01', $sku->codigo);
-        $this->assertSame(TipoSku::Simple, $sku->tipo);
         $this->assertSame(EstadoSku::Activo, $sku->estado);
-        $this->assertSame('12.345', $sku->precio_base);
+        $this->assertSame('12.345', $sku->pvp);
         Storage::disk(Sku::DISCO_FOTOS)->assertExists($sku->foto);
     }
 
@@ -79,66 +76,14 @@ class SkuResourceTest extends TestCase
                 'categoria' => 'Dispensador',
                 'precio_por' => PrecioPor::Kilo->value,
                 'contenido' => 20,
-                'precio_base' => 1.5,
+                'pvp' => 1.5,
                 'peso_kg' => 21,
             ])
             ->call('create')
             ->assertHasNoFormErrors();
 
-        $this->assertSame(30.0, Sku::sole()->precio());
-        $this->assertSame(34.5, Sku::sole()->precioConIva());
-    }
-
-    public function test_creates_a_kit_that_adds_up_its_components(): void
-    {
-        $undoRepeaterFake = Repeater::fake();
-        $gravado = Sku::factory()->create(['precio_base' => 10, 'peso_kg' => 2]);
-        $sinIva = Sku::factory()->create(['precio_base' => 5, 'peso_kg' => 0.5, 'iva' => TarifaIva::Cero]);
-
-        Livewire::test(CreateSku::class)
-            ->fillForm([
-                'tipo' => TipoSku::Kit->value,
-                'nombre' => 'Kit de limpieza',
-                'codigo' => 'KIT-01',
-                'categoria' => 'Kits',
-                'precio_kit' => PrecioKit::Suma->value,
-                'componentes' => [
-                    ['componente_id' => $gravado->id, 'cantidad' => 2],
-                    ['componente_id' => $sinIva->id, 'cantidad' => 1],
-                ],
-            ])
-            ->assertSee('Precio de venta: $25.00 sin IVA, $28.00 con IVA')
-            ->assertSee('Peso del kit: 4.5 kg')
-            ->call('create')
-            ->assertHasNoFormErrors();
-        $undoRepeaterFake();
-
-        $kit = Sku::where('codigo', 'KIT-01')->sole();
-        $this->assertSame(25.0, $kit->precio());
-        $this->assertSame(28.0, $kit->precioConIva());
-        $this->assertSame(4.5, $kit->peso());
-
-        $gravado->update(['precio_base' => 11]);
-        $this->assertSame(27.0, $kit->fresh()->precio());
-    }
-
-    public function test_kit_with_its_own_price_does_not_follow_its_components(): void
-    {
-        $sku = Sku::factory()->create(['precio_base' => 10]);
-        $kit = Sku::factory()->kit([[$sku, 3]], precioPropio: 25)->create();
-
-        $sku->update(['precio_base' => 50]);
-
-        $this->assertSame(25.0, $kit->fresh()->precio());
-        $this->assertSame(150.0, $kit->fresh()->precioPorSeparado());
-    }
-
-    public function test_a_kit_needs_components(): void
-    {
-        Livewire::test(CreateSku::class)
-            ->fillForm(['tipo' => TipoSku::Kit->value, 'nombre' => 'Vacío', 'codigo' => 'K', 'categoria' => 'Kits', 'componentes' => []])
-            ->call('create')
-            ->assertHasFormErrors(['componentes']);
+        $this->assertSame(30.0, Sku::sole()->precioConIva());
+        $this->assertSame(26.087, Sku::sole()->precioSinIva());
     }
 
     public function test_repeated_code_is_reported_while_typing(): void
@@ -148,7 +93,54 @@ class SkuResourceTest extends TestCase
         Livewire::test(CreateSku::class)
             ->set('data.codigo', ' ab-1 ')
             ->assertHasFormErrors(['codigo'])
-            ->assertSee('El código AB-1 ya es de');
+            ->assertSee('El código AB-1 ya es de')
+            ->assertSee('Código repetido')
+            ->callAction(TestAction::make('escribirOtroCodigo')->schemaComponent('avisoCodigoRepetido'), ['nuevo' => 'ab-1'])
+            ->assertHasFormErrors(['nuevo'])
+            ->unmountAction()
+            ->callAction(TestAction::make('escribirOtroCodigo')->schemaComponent('avisoCodigoRepetido'), ['nuevo' => 'zz-9'])
+            ->assertFormSet(['codigo' => 'ZZ-9'])
+            ->assertDontSee('Código repetido')
+            ->set('data.codigo', 'AB-1')
+            ->callAction(TestAction::make('usarCodigoLibre')->schemaComponent('avisoCodigoRepetido'))
+            ->assertFormSet(['codigo' => 'AB-2'])
+            ->assertHasNoFormErrors()
+            ->assertDontSee('Código repetido');
+
+        $this->assertSame('DS-GAL-2', Sku::siguienteCodigo('ds-gal'));
+    }
+
+    public function test_a_repeated_name_needs_something_that_tells_them_apart(): void
+    {
+        $sku = Sku::factory()->create(['codigo' => 'AB-1', 'nombre' => 'Jabón líquido', 'presentacion' => '1 Galón', 'marca' => null, 'peso_kg' => 1]);
+
+        $pagina = Livewire::test(CreateSku::class)
+            ->fillForm(['nombre' => 'JABON LIQUIDO', 'codigo' => 'AB-2', 'etiquetas' => ['Hotel'], 'categoria' => 'cocina', 'presentacion' => '1_galon', 'pvp' => 2, 'peso_kg' => 1])
+            ->assertSee('Nombre repetido')
+            ->call('create')
+            ->assertHasFormErrors(['nombre']);
+        $this->assertSame(1, Sku::count());
+
+        $pagina->callAction(TestAction::make('agregarDiferencial')->schemaComponent('avisoNombreRepetido'), ['caracteristicas' => [['nombre' => 'Tapa', 'valor' => 'Con dispensador']]])
+            ->assertDontSee('Nombre repetido')
+            ->assertSee('Se distingue de AB-1 por: tapa.')
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame([['nombre' => 'Tapa', 'valor' => 'Con dispensador']], Sku::where('codigo', 'AB-2')->sole()->caracteristicas);
+        Livewire::test(CreateSku::class)->set('data.nombre', 'Jabón líquido')->assertSee('Nombre repetido')
+            ->set('data.presentacion', '20kg_sellado')->assertDontSee('Nombre repetido')->assertSee('por: presentación, peso');
+    }
+
+    public function test_skus_that_were_already_identical_can_still_be_edited(): void
+    {
+        [$sku] = Sku::factory()->count(2)->create(['nombre' => 'Cera', 'presentacion' => '1 Galón', 'marca' => null, 'peso_kg' => 1]);
+
+        Livewire::test(EditSku::class, ['record' => $sku->getRouteKey()])
+            ->assertDontSee('Nombre repetido')
+            ->fillForm(['pvp' => 9])
+            ->call('save')
+            ->assertHasNoFormErrors();
     }
 
     public function test_changing_the_code_warns_and_can_be_undone(): void
@@ -164,31 +156,17 @@ class SkuResourceTest extends TestCase
             ->assertDontSee('Está cambiando el código');
     }
 
-    public function test_warns_about_the_kits_affected_by_a_change(): void
-    {
-        $sku = Sku::factory()->create();
-        Sku::factory()->kit([[$sku, 1]])->create(['nombre' => 'Kit que suma']);
-
-        Livewire::test(EditSku::class, ['record' => $sku->getRouteKey()])
-            ->assertDontSee('Kit que suma')
-            ->set('data.precio_base', 99)
-            ->assertSee('Este precio también cambia el de otros kits')
-            ->assertSee('Kit que suma')
-            ->set('data.estado', EstadoSku::Inactivo->value)
-            ->assertSee('Este SKU es parte de un kit activo');
-    }
-
     public function test_imported_sku_without_weight_can_be_edited_with_a_warning(): void
     {
         $sku = Sku::factory()->create(['peso_kg' => null]);
 
         Livewire::test(EditSku::class, ['record' => $sku->getRouteKey()])
-            ->assertSee('Falta el peso')
+            ->assertSee('Falta el volumen')
             ->fillForm(['nombre' => 'Corregido'])
             ->call('save')
             ->assertHasNoFormErrors();
 
-        $this->assertSame('Corregido', $sku->fresh()->nombre);
+        $this->assertSame('CORREGIDO', $sku->fresh()->nombre);
     }
 
     public function test_weight_is_proposed_from_the_content_until_edited_by_hand(): void
@@ -196,7 +174,7 @@ class SkuResourceTest extends TestCase
         Livewire::test(CreateSku::class)
             ->set('data.nombre', 'Desengrasante')
             ->set('data.presentacion', 'Galón')
-            ->assertFormSet(['peso_kg' => 3.785])
+            ->assertFormSet(['peso_kg' => 1.0])
             ->set('data.presentacion', 'Caneca 20 L')
             ->assertFormSet(['peso_kg' => 20.0])
             ->set('data.nombre', 'Alcohol antiséptico')
@@ -213,14 +191,14 @@ class SkuResourceTest extends TestCase
         Livewire::test(EditSku::class, ['record' => $sku->getRouteKey()])
             ->assertFormSet(['peso_kg' => null])
             ->callAction(TestAction::make('usarPesoPropuesto')->schemaComponent('avisoPeso'))
-            ->assertFormSet(['peso_kg' => 3.785])
-            ->assertDontSee('Falta el peso');
+            ->assertFormSet(['peso_kg' => 1.0])
+            ->assertDontSee('Falta el volumen');
     }
 
     #[DataProvider('presentaciones')]
     public function test_reads_the_weight_from_the_presentation(string $presentacion, ?float $peso): void
     {
-        $this->assertSame($peso, PesoSku::proponer($presentacion));
+        $this->assertSame($peso, PesoSku::desdeTexto($presentacion));
     }
 
     /** @return array<string, array{0: string, 1: ?float}> */
@@ -233,14 +211,46 @@ class SkuResourceTest extends TestCase
         ])->mapWithKeys(fn (?float $peso, string $texto): array => ["\"{$texto}\"" => [$texto, $peso]])->all();
     }
 
-    public function test_turning_a_kit_into_a_product_drops_its_components(): void
+    public function test_migration_turns_kits_into_skus_with_their_own_price_and_weight(): void
     {
-        $kit = Sku::factory()->kit([[Sku::factory()->create(), 2]])->create();
+        $jabon = Sku::factory()->create(['codigo' => 'JB', 'nombre' => 'Jabón', 'pvp' => 1.725, 'precio_por' => PrecioPor::Kilo, 'contenido' => 20, 'peso_kg' => 20]);
+        $cloro = Sku::factory()->create(['codigo' => 'CL', 'nombre' => 'Cloro', 'pvp' => 5.75, 'peso_kg' => 0.5]);
+        $suma = Sku::factory()->create(['descripcion' => 'Para hoteles']);
+        $propio = Sku::factory()->create(['pvp' => 25]);
+        $pvp = require database_path('migrations/2026_12_27_061000_rename_precio_base_to_pvp_on_skus.php');
+        $pvp->down();
+        $migracion = require database_path('migrations/2026_12_26_232000_drop_kits_from_skus_table.php');
+        $migracion->down();
+        DB::table('skus')->where('id', $suma->id)->update(['tipo' => 'kit', 'precio_kit' => 'suma', 'precio_base' => null, 'peso_kg' => null]);
+        DB::table('skus')->where('id', $propio->id)->update(['tipo' => 'kit', 'precio_kit' => 'propio', 'peso_kg' => null]);
+        DB::table('sku_componentes')->insert([
+            ['kit_id' => $suma->id, 'componente_id' => $jabon->id, 'cantidad' => 1],
+            ['kit_id' => $suma->id, 'componente_id' => $cloro->id, 'cantidad' => 2],
+            ['kit_id' => $propio->id, 'componente_id' => $cloro->id, 'cantidad' => 3],
+        ]);
 
-        $kit->update(['tipo' => TipoSku::Simple, 'precio_base' => 5, 'peso_kg' => 1]);
+        $migracion->up();
+        $pvp->up();
 
-        $this->assertSame(0, $kit->componentes()->count());
-        $this->assertNull($kit->fresh()->precio_kit);
+        $suma->refresh();
+        $this->assertSame([46.0, 21.0], [$suma->precioConIva(), $suma->peso()]);
+        $this->assertSame("Para hoteles\nContiene: 1 × JABÓN (JB), 2 × CLORO (CL).", $suma->descripcion);
+        $this->assertSame([25.0, 1.0], [$propio->refresh()->precioConIva(), $propio->peso()]);
+    }
+
+    public function test_migration_adds_vat_only_to_prices_that_did_not_include_it(): void
+    {
+        $aMano = Sku::factory()->create(['pvp' => 11.5]);
+        $sinIva = Sku::factory()->create(['pvp' => 10, 'iva' => TarifaIva::Cero]);
+        $importado = Sku::factory()->create(['pvp' => 7.125, 'legacy_id' => 5]);
+        $migracion = require database_path('migrations/2026_12_27_061000_rename_precio_base_to_pvp_on_skus.php');
+
+        $migracion->down();
+        $this->assertEquals([10, 10, 7.125], DB::table('skus')->orderBy('id')->pluck('precio_base')->all());
+        $migracion->up();
+
+        $this->assertSame([11.5, 10.0, 7.125], [$aMano->refresh()->precioConIva(), $sinIva->refresh()->precioConIva(), $importado->refresh()->precioConIva()]);
+        $this->assertSame([10.0, 10.0], [$aMano->precioSinIva(), $sinIva->precioSinIva()]);
     }
 
     public function test_replacing_the_photo_deletes_the_old_file(): void
@@ -257,10 +267,57 @@ class SkuResourceTest extends TestCase
     {
         Sku::factory()->create(['categoria' => 'Químicos', 'presentacion' => '1.5 L']);
 
-        $this->assertSame('Químicos', Catalogo::normalizar('categoria', ' QUIMICOS '));
-        $this->assertSame(['Químicos' => 'Químicos'], Catalogo::buscar('categoria', 'quimicos'));
+        $this->assertSame('quimicos', Sku::sole()->categoria);
+        $this->assertSame('quimicos', Catalogo::normalizar('categoria', ' QUIMICOS '));
+        $this->assertSame(['quimicos' => 'Químicos'], Catalogo::buscar('categoria', 'quimicos'));
         $this->assertSame('15 L', Catalogo::normalizar('presentacion', '15 L'));
-        $this->assertSame(['500' => 'Agregar "500"'], Catalogo::buscar('presentacion', '500'));
+        $this->assertSame('Agregar "505"', Catalogo::buscar('presentacion', '505')['505']);
+    }
+
+    public function test_tags_are_saved_without_repeating_and_filter_the_list(): void
+    {
+        $sku = Sku::factory()->create(['nombre' => 'Cloro']);
+        $otro = Sku::factory()->create(['nombre' => 'Jabón']);
+        $otro->etiquetar(['Envases']);
+
+        Livewire::test(EditSku::class, ['record' => $sku->id])
+            ->fillForm(['etiquetas' => ['Promoción', 'PROMOCION', 'Microlimpia']])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        Livewire::test(EditSku::class, ['record' => $sku->id])->assertSchemaStateSet(['etiquetas' => ['Microlimpia', 'Promoción']]);
+
+        Livewire::test(ListSkus::class)
+            ->filterTable('etiquetas', ['promocion'])
+            ->assertCanSeeTableRecords([$sku])
+            ->assertCanNotSeeTableRecords([$otro])
+            ->resetTableFilters()
+            ->searchTable('envases')
+            ->assertCanSeeTableRecords([$otro])
+            ->assertCanNotSeeTableRecords([$sku]);
+        $this->assertSame([$sku->id], Sku::conEtiqueta('Promoción')->pluck('id')->all());
+    }
+
+    public function test_list_follows_the_order_of_categories_and_presentations(): void
+    {
+        $galon = Sku::factory()->create(['nombre' => 'A', 'categoria' => 'Cocina', 'presentacion' => '1 Galón']);
+        $sinNada = Sku::factory()->create(['nombre' => 'A', 'categoria' => null]);
+        $medioLitro = Sku::factory()->create(['nombre' => 'Z', 'categoria' => 'Cocina', 'presentacion' => '500 ml']);
+        $alcohol = Sku::factory()->create(['nombre' => 'Z', 'categoria' => 'Alcohol']);
+
+        Livewire::test(ListSkus::class)->assertCanSeeTableRecords([$alcohol, $medioLitro, $galon, $sinNada], inOrder: true);
+    }
+
+    public function test_imported_sku_without_price_can_be_edited_with_a_warning(): void
+    {
+        $sku = Sku::factory()->create(['pvp' => null]);
+
+        Livewire::test(EditSku::class, ['record' => $sku->getRouteKey()])
+            ->assertSee('Falta el precio')
+            ->fillForm(['nombre' => 'Corregido'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('CORREGIDO', $sku->fresh()->nombre);
     }
 
     public function test_permissions_decide_who_sees_and_who_manages(): void
@@ -287,5 +344,83 @@ class SkuResourceTest extends TestCase
             ->filterTable('sin_peso')
             ->assertCanSeeTableRecords([$sin])
             ->assertCanNotSeeTableRecords([$con]);
+    }
+
+    public function test_characteristics_are_open_and_can_be_searched_and_filtered(): void
+    {
+        $rojo = Sku::factory()->create(['caracteristicas' => [['nombre' => 'Color', 'valor' => 'Rojo']]]);
+        $azul = Sku::factory()->create(['caracteristicas' => [['nombre' => 'COLORES', 'valor' => 'Azul'], ['nombre' => '', 'valor' => 'x']]]);
+        $this->assertSame([['nombre' => 'Color', 'valor' => 'Azul']], $azul->fresh()->caracteristicas);
+
+        Livewire::test(ListSkus::class)
+            ->filterTable('caracteristicas', ['Color: Rojo'])
+            ->assertCanSeeTableRecords([$rojo])->assertCanNotSeeTableRecords([$azul])
+            ->resetTableFilters()
+            ->searchTable('azul')
+            ->assertCanSeeTableRecords([$azul])->assertCanNotSeeTableRecords([$rojo]);
+
+        Livewire::test(EditSku::class, ['record' => $rojo->getKey()])
+            ->fillForm(['caracteristicas' => [['nombre' => 'Tapa', 'valor' => 'Normal'], ['nombre' => 'tapas', 'valor' => 'Con dispensador']]])
+            ->call('save')
+            ->assertHasFormErrors(['caracteristicas'])
+            ->fillForm(['caracteristicas' => []])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertNull($rojo->fresh()->caracteristicas);
+    }
+
+    public function test_only_it_sees_the_file_name_of_a_missing_photo(): void
+    {
+        Storage::fake(Sku::DISCO_FOTOS)->put('skus/esta.jpg', 'x');
+        Sku::factory()->create(['foto' => 'skus/esta.jpg', 'foto_archivo' => 'ya cargada.jpg']);
+        Sku::factory()->create(['foto_archivo' => 'jabon galon.jpg']);
+        Sku::factory()->create(['foto' => 'skus/perdida.jpg']);
+
+        Livewire::test(ListSkus::class)->assertDontSee(['jabon galon.jpg', 'ya cargada.jpg']);
+
+        $this->actingAs(User::factory()->empresa()->create()->assignRole('it'));
+        Livewire::test(ListSkus::class)
+            ->assertSee(['jabon galon.jpg', 'perdida.jpg', 'skus/esta.jpg'])
+            ->assertDontSee('ya cargada.jpg');
+    }
+
+    public function test_the_photo_opens_large_for_anyone_who_sees_the_list(): void
+    {
+        Storage::fake(Sku::DISCO_FOTOS)->put('skus/esta.jpg', 'x');
+        $conFoto = Sku::factory()->create(['nombre' => 'Jabón', 'codigo' => 'JB-1', 'foto' => 'skus/esta.jpg']);
+        $sinFoto = Sku::factory()->create(['foto' => 'skus/perdida.jpg']);
+        $this->actingAs(User::factory()->empresa()->create()->assignRole('asesor'));
+
+        Livewire::test(ListSkus::class)
+            ->assertDontSee('perdida.jpg')
+            ->mountAction(TestAction::make('verFoto')->table($conFoto))
+            ->assertMountedActionModalSee(['JABÓN', 'JB-1'])
+            ->assertMountedActionModalSeeHtml('alt="Foto de JABÓN"');
+        $this->assertNull($sinFoto->urlFoto());
+    }
+
+    public function test_name_and_code_are_uppercase_and_still_found_in_lowercase(): void
+    {
+        Livewire::test(CreateSku::class)
+            ->set('data.nombre', 'Jabón de limón 500 ml')
+            ->assertFormSet(['nombre' => 'JABÓN DE LIMÓN 500 ml'])
+            ->fillForm(['codigo' => 'jb-9', 'categoria' => 'Aseo', 'pvp' => 2, 'descripcion' => 'Para baños', 'presentacion' => '500 ml'])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $sku = Sku::sole();
+        $this->assertSame(['JB-9', 'JABÓN DE LIMÓN 500 ml', 'Para baños', '500 ml'], [$sku->codigo, $sku->nombre, $sku->descripcion, $sku->datosPresentacion->nombre]);
+        Livewire::test(ListSkus::class)->searchTable('jabón limón')->assertCanSeeTableRecords([$sku]);
+        $this->assertCount(1, SkuResource::getGlobalSearchResults('jabón'));
+    }
+
+    public function test_migration_uppercases_only_the_saved_names(): void
+    {
+        $sku = Sku::factory()->create(['descripcion' => 'Con aroma']);
+        Sku::query()->whereKey($sku->id)->toBase()->update(['nombre' => 'Champú 250 ml']);
+
+        (require database_path('migrations/2026_12_27_223000_uppercase_sku_names.php'))->up();
+
+        $this->assertSame(['CHAMPÚ 250 ml', 'Con aroma'], [$sku->refresh()->nombre, $sku->descripcion]);
     }
 }
