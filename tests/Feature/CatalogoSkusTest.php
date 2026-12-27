@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\Resources\Categorias\Pages\ManageCategorias;
 use App\Filament\Resources\Presentaciones\Pages\ManagePresentaciones;
+use App\Filament\Resources\Skus\Pages\ListSkus;
 use App\Models\Categoria;
 use App\Models\Presentacion;
 use App\Models\Sku;
@@ -58,6 +59,25 @@ class CatalogoSkusTest extends TestCase
         $this->assertSame([1.0, 3.785], [PesoSku::proponer('1_galon'), PesoSku::contenido('1_galon')]);
         $this->assertSame([1.0, 5.0], [Sku::factory()->make(['peso_kg' => 3.785])->peso(), PesoSku::proponer('5000_ml')]);
         $this->assertSame(0, Presentacion::where('contenido', '<=', 3.785)->where('contenido', '!=', 1)->count());
+    }
+
+    public function test_changing_a_volume_updates_the_skus_that_followed_it(): void
+    {
+        $sigue = Sku::factory()->create(['presentacion' => '20Kg. Sellado', 'peso_kg' => 20]);
+        $propio = Sku::factory()->create(['presentacion' => '20Kg. Sellado', 'peso_kg' => 22]);
+        $otra = Sku::factory()->create(['presentacion' => '1 Galón', 'peso_kg' => 20]);
+
+        Livewire::test(ListSkus::class)
+            ->filterTable('volumen_por_revisar')
+            ->assertCanSeeTableRecords([$sigue, $propio])
+            ->assertCanNotSeeTableRecords([$otra]);
+
+        Livewire::test(ManagePresentaciones::class)
+            ->callAction(TestAction::make(EditAction::class)->table(Presentacion::where('slug', '20kg_sellado')->sole()), ['contenido' => 1, 'volumen_por_revisar' => false])
+            ->assertHasNoFormErrors();
+
+        $this->assertSame([1.0, 22.0, 20.0], [$sigue->fresh()->peso(), $propio->fresh()->peso(), $otra->fresh()->peso()]);
+        Livewire::test(ListSkus::class)->filterTable('volumen_por_revisar')->assertCanNotSeeTableRecords([$sigue, $propio]);
     }
 
     public function test_renaming_a_category_does_not_detach_its_skus(): void

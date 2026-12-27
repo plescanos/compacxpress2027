@@ -19,8 +19,8 @@ trait MuestraImportacion
             $this->table(['Fila', 'Código', 'Qué corregir'], $importador->errores);
         }
         if ($importador->avisos !== []) {
-            $this->warn('Se guardan, pero conviene revisarlas:');
-            $this->table(['Fila', 'Código', 'Aviso'], $importador->avisos);
+            $this->warn('Observaciones. Se guardan, pero conviene revisarlas:');
+            $this->table(['Fila', 'Código', 'Observación'], $importador->avisos);
         }
         if ($importador->tablasQueFaltan !== []) {
             $this->warn('Faltan tablas para convertir ids en palabras. Expórtelas a la misma carpeta y repita:');

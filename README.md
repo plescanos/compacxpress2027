@@ -70,6 +70,7 @@ php artisan skus:cargar ~/Downloads/productos --fotos=/ruta/images/pc/productos
 - Repetirla actualiza por id antiguo o por código, sin duplicar. Una columna ausente o una celda vacía no cambia el SKU.
 - Las filas con error (sin código, código repetido, precio no válido) se listan y no se guardan; las demás sí.
 - En la tabla antigua, el precio base sale de `pvp_sku_base`, por envase completo. `precio_unit_base`, `factor_precio` y `mod_pvp` eran del cálculo antiguo y se ignoran. Un SKU sin precio, o con `pvp_sku_base` en 0, se guarda sin precio y la carga dice cuántos son.
+- Las presentaciones con `volumen_por_revisar` salen en las observaciones de la carga hasta que se confirme su volumen en `/admin/presentaciones`.
 - Las subcategorías que no son una presentación (`subcategorias_sin_tamano` en `config/legacy.php`: Promoción, Envases, Varios...) pasan a ser etiquetas.
 - Para leer directo de la base antigua (un volcado SQL cargado en la conexión `legacy`): `php artisan legacy:importar-skus [--dry-run] [--fotos=...]`, con las mismas reglas.
 

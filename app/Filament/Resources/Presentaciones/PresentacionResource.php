@@ -12,13 +12,16 @@ use Closure;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class PresentacionResource extends Resource
 {
@@ -72,7 +75,10 @@ class PresentacionResource extends Resource
                 ->step(0.001)
                 ->minValue(PesoSku::MINIMO)
                 ->maxValue(9999999.999)
-                ->helperText('El flete por kilo se multiplica por este número. Se llena solo con lo que dice el nombre: "20Kg. Dispensador" es 20. De un galón para abajo siempre es 1. Puede corregirlo. Los SKU nuevos toman este peso; los ya creados conservan el suyo.'),
+                ->helperText('El flete por kilo se multiplica por este número. Se llena solo con lo que dice el nombre: "20Kg. Dispensador" es 20. De un galón para abajo siempre es 1. Puede corregirlo. Al cambiarlo, también cambia en los SKU que tenían el anterior; los que tienen otro propio lo conservan.'),
+            Toggle::make('volumen_por_revisar')
+                ->label('Volumen por revisar')
+                ->helperText('Encendido: sus SKU salen en Observaciones al cargar un archivo. Apáguelo cuando el volumen esté confirmado.'),
         ]);
     }
 
@@ -86,11 +92,21 @@ class PresentacionResource extends Resource
                     ->label('Volumen para el flete')
                     ->state(fn (Presentacion $record): ?string => $record->contenido === null ? null : SkusTable::numero((float) $record->contenido))
                     ->placeholder('Sin volumen fijo'),
+                TextColumn::make('volumen_por_revisar')
+                    ->label('Observación')
+                    ->badge()
+                    ->color('warning')
+                    ->state(fn (Presentacion $record): ?string => $record->volumen_por_revisar ? 'Volumen por revisar' : null),
                 TextColumn::make('usos')
                     ->label('SKU que la usan')
                     ->state(fn (Presentacion $record): int => $record->skus()->count()),
             ])
             ->defaultSort('orden')
+            ->filters([
+                Filter::make('volumen_por_revisar')
+                    ->label('Volumen por revisar')
+                    ->query(fn (Builder $query): Builder => $query->where('volumen_por_revisar', true)),
+            ])
             ->recordActions([
                 EditAction::make(),
                 DeleteAction::make(),

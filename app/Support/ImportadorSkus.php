@@ -95,7 +95,11 @@ final class ImportadorSkus
 
             // Las que no son un tamaño ni están registradas ("Saco" sí lo está) pasan a etiquetas de cada SKU.
             if ($contenido !== null || Presentacion::query()->where('legacy_id', $fila['id'] ?? 0)->exists()) {
-                self::guardarCatalogo(Presentacion::class, $fila, $fila['subcategoria'] ?? null, ['orden' => $fila['orden_id'] ?? null, 'contenido' => $contenido]);
+                self::guardarCatalogo(Presentacion::class, $fila, $fila['subcategoria'] ?? null, [
+                    'orden' => $fila['orden_id'] ?? null,
+                    'contenido' => $contenido,
+                    'volumen_por_revisar' => (float) ($fila['volumen_total'] ?? 0) === 1.0 && PesoSku::volumen($contenido) > 1,
+                ]);
             }
         }
     }
@@ -130,9 +134,9 @@ final class ImportadorSkus
             ?? $modelo::query()->where('slug', $slug)->first()
             ?? new $modelo(['nombre' => $nombre]);
 
-        // El slug ya lo usan los SKU: solo se toma del archivo al crearla.
+        // El slug ya lo usan los SKU, y el volumen pudo confirmarse: solo se toman del archivo al crearla.
         if ($registro->exists) {
-            unset($datos['slug']);
+            unset($datos['slug'], $datos['volumen_por_revisar']);
         }
         // Un volumen ya guardado manda: pudo corregirse en la pantalla.
         if ($registro instanceof Presentacion && $registro->contenido !== null) {
@@ -193,6 +197,11 @@ final class ImportadorSkus
         if (($subcategoria = $this->subcategoriaSinTamano($fila)) !== null) {
             $this->etiquetadas[$subcategoria] = ($this->etiquetadas[$subcategoria] ?? 0) + 1;
             $cambia = $sku->etiquetar([$subcategoria], conservar: true) || $cambia;
+        }
+
+        if ($sku->datosPresentacion?->volumen_por_revisar) {
+            $volumen = $sku->peso() === null ? 'sin volumen' : 'en '.(float) $sku->peso();
+            $this->aviso($numero, $sku->codigo, "Volumen por revisar: \"{$sku->datosPresentacion->nombre}\" tenía 1 en la tabla antigua, pero trae más. Quedó {$volumen}.");
         }
 
         $fotoNueva = $this->copiarFoto($numero, $sku, $dato('foto'));

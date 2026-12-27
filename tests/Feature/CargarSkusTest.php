@@ -139,6 +139,23 @@ class CargarSkusTest extends TestCase
         $this->assertSame(1.0, Sku::where('codigo', 'A-3')->sole()->peso());
     }
 
+    public function test_volumes_to_confirm_are_observations_until_confirmed(): void
+    {
+        $this->csv("id,subcategoria,orden_id,volumen_total\n9,20Kg. Sellado,450,1\n6,1 Galón,300,1\n40,45Kg. Tambor,540,1\n", 'subcategoria_productos');
+        $this->csv("codigo,nombre,subcategoria_id\nA-1,Sellado,9\nA-2,Galón,6\nA-3,Tambor,40\n");
+
+        $this->artisan('skus:cargar', ['archivo' => $this->carpeta])
+            ->expectsOutputToContain('"20Kg. Sellado" tenía 1')
+            ->expectsOutputToContain('"45Kg. Tambor" tenía 1')
+            ->doesntExpectOutputToContain('"1 Galón" tenía 1')
+            ->assertSuccessful();
+
+        Presentacion::where('legacy_id', 9)->sole()->update(['contenido' => 1, 'volumen_por_revisar' => false]);
+
+        $this->artisan('skus:cargar', ['archivo' => $this->carpeta])->doesntExpectOutputToContain('"20Kg. Sellado" tenía 1')->assertSuccessful();
+        $this->assertSame([1.0, 45.0], [Sku::where('codigo', 'A-1')->sole()->peso(), Sku::where('codigo', 'A-3')->sole()->peso()]);
+    }
+
     public function test_reads_excel_and_windows_csv(): void
     {
         $excel = new Writer;
