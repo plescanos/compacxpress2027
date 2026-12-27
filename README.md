@@ -50,7 +50,7 @@ La portada de `/portal` muestra los accesos del cliente. Se definen en `App\Fila
 Un SKU es lo que se vende, sea un solo producto o varios juntos: no hay tipos, y lo que trae se escribe en su descripción. Se administran en `/admin/skus`: `productos.ver` permite consultarlos y `productos.gestionar`, crearlos y editarlos. No se borran, se desactivan.
 
 - El precio y el peso se leen con `Sku::precio()`, `precioConIva()` y `peso()`, no de las columnas: si el precio es por kilo o litro, se multiplica por el contenido del envase.
-- Dos SKU pueden llamarse igual solo si los distingue la presentación, el peso, la venta a granel, la marca o las etiquetas (`App\Support\Diferencial`). El código nunca se repite.
+- Dos SKU pueden llamarse igual solo si los distingue la presentación, el peso, la venta a granel, la marca o cualquier característica (`App\Support\Diferencial`). El código nunca se repite.
 - El peso va en kilos. `App\Support\PesoSku` lo propone desde el contenido o la presentación con la regla de la fábrica (1 litro = 1 kilo, 1 galón = 3.785 kg), igual para todos los líquidos. Un peso ya escrito o importado no se cambia. De ahí sale el volumen para el flete, que devuelven `Sku::peso()` y cada presentación: 1 hasta un galón y los kilos reales de ahí en adelante.
 - El IVA se guarda como `general` o `cero`. El porcentaje general está en `config/skus.php` (`IVA_GENERAL` en `.env`).
 - Categorías y presentaciones tienen tabla, porque llevan orden, color o contenido, y se editan en `/admin/categorias` y `/admin/presentaciones`. El SKU guarda su slug (`cuidado_corporal`), que no cambia aunque se les cambie el nombre, y solo se borran si ningún SKU las usa. Su `orden` es el de los filtros y el de la lista de SKU (`Sku::ordenados()`). Marca y grupo son texto. El formulario sugiere las que hay y permite agregar otras.
@@ -67,7 +67,7 @@ php artisan skus:cargar ~/Downloads/productos --fotos=/ruta/images/pc/productos
 ```
 
 - Recibe un `.csv`, un `.xlsx` o una carpeta con `productos.csv` y las tablas antiguas `categoria_productos`, `subcategoria_productos`, `marca`, `status_producto`, `grupo_sku` y `peso_sku`, con las que convierte los ids en palabras.
-- Acepta las columnas de la tabla `productos` o nombres sencillos: `codigo`, `nombre`, `descripcion`, `categoria`, `presentacion`, `marca`, `grupo`, `estado`, `precio_base`, `precio_por`, `contenido`, `iva`, `peso_kg` (o `volumen`), `foto`, `etiquetas` (varias, separadas por coma).
+- Acepta las columnas de la tabla `productos` o nombres sencillos: `codigo`, `nombre`, `descripcion`, `categoria`, `presentacion`, `marca`, `grupo`, `caracteristicas` (`Tapa: Normal; Color: Rojo`), `estado`, `precio_base`, `precio_por`, `contenido`, `iva`, `peso_kg` (o `volumen`), `foto`, `etiquetas` (varias, separadas por coma).
 - Repetirla actualiza por id antiguo o por código, sin duplicar. Una columna ausente o una celda vacía no cambia el SKU.
 - Las filas con error (sin código, código repetido, precio no válido) se listan y no se guardan; las demás sí.
 - En la tabla antigua, el precio base sale de `pvp_sku_base`, por envase completo. `precio_unit_base`, `factor_precio` y `mod_pvp` eran del cálculo antiguo y se ignoran. Un SKU sin precio, o con `pvp_sku_base` en 0, se guarda sin precio y la carga dice cuántos son.

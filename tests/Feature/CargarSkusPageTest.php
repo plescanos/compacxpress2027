@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Support\CargaSkus;
 use App\Support\LectorTabla;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -112,6 +113,30 @@ class CargarSkusPageTest extends TestCase
 
         $this->assertSame(20.0, Sku::where('codigo', 'B-1')->sole()->peso());
         $this->assertSame(['A-1' => '1_galon', 'B-1' => '20kg_sellado', 'B-2' => '500_ml', 'B-3' => '1_galon'], Sku::orderBy('codigo')->pluck('presentacion', 'codigo')->all());
+    }
+
+    public function test_any_characteristic_tells_skus_apart(): void
+    {
+        $filas = "codigo,nombre,presentacion,caracteristicas\nA-1,Jabón,1 Galón,Tapa: normal; Aroma: Limón\nA-2,Jabón,1 Galón,aromas: Lavanda; TAPAS: NORMAL\nA-3,Jabón,1 Galón,Tapa: Normal\nA-4,Jabón,1 Galón,Tapa\n";
+
+        $pagina = Livewire::test(CargarSkus::class)
+            ->fillForm(['archivos' => [$this->csv('a.csv', $filas)]])
+            ->call('revisar');
+
+        $this->assertSame([[4, 'A-3', 'Jabón', 'A-1']], $pagina->get('resultado')['nombresRepetidos']['filas']);
+        $this->assertStringContainsString('No se entiende la característica "Tapa"', $pagina->get('resultado')['errores']['filas'][0][2]);
+
+        $pagina->callAction(TestAction::make('agregarDiferencial')->arguments(['fila' => 4]), ['caracteristicas' => [['nombre' => 'Tapa', 'valor' => 'Con dispensador']]]);
+        $this->assertSame(0, $pagina->get('resultado')['nombresRepetidos']['total']);
+        $pagina->call('cargar');
+
+        $this->assertSame([['nombre' => 'Aroma', 'valor' => 'Lavanda'], ['nombre' => 'Tapa', 'valor' => 'Normal']], Sku::where('codigo', 'A-2')->sole()->caracteristicas);
+        $this->assertSame([['nombre' => 'Tapa', 'valor' => 'Con dispensador']], Sku::where('codigo', 'A-3')->sole()->caracteristicas);
+
+        Livewire::test(CargarSkus::class)
+            ->fillForm(['archivos' => [$this->csv('b.csv', "codigo,caracteristicas\nA-1,Tapa: Normal; Aroma: Limón\nA-2,\n")]])
+            ->call('revisar')
+            ->assertSet('resultado.totales.sin_cambios', 2);
     }
 
     public function test_only_it_sees_what_is_pending_to_confirm(): void

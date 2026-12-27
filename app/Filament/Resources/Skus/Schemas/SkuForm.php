@@ -6,6 +6,7 @@ use App\Enums\EstadoSku;
 use App\Enums\PrecioPor;
 use App\Enums\TarifaIva;
 use App\Filament\Forms\Aviso;
+use App\Filament\Forms\CampoCaracteristicas;
 use App\Filament\Forms\CampoCatalogo;
 use App\Filament\Resources\Skus\SkuResource;
 use App\Filament\Resources\Skus\Tables\SkusTable;
@@ -54,7 +55,7 @@ class SkuForm
                                     $fail($error);
                                 }
                             })
-                            ->helperText('Puede repetirse solo si algo distingue al SKU: presentación, peso, a granel, marca o etiqueta.')
+                            ->helperText('Puede repetirse solo si algo distingue al SKU: '.Diferencial::LISTA.'.')
                             ->columnSpanFull(),
                         Aviso::make('Nombre repetido')
                             ->key('avisoNombreRepetido')
@@ -68,7 +69,7 @@ class SkuForm
                                     ->modalHeading('Agregar un diferencial')
                                     ->modalDescription('Cambie al menos un dato para distinguirlo del otro SKU.')
                                     ->modalSubmitActionLabel('Usar estos datos')
-                                    ->fillForm(fn (Get $get): array => collect(['nombre', 'presentacion', 'peso_kg', 'marca', 'etiquetas'])->mapWithKeys(fn (string $campo): array => [$campo => $get($campo)])->all())
+                                    ->fillForm(fn (Get $get): array => collect(['nombre', 'presentacion', 'peso_kg', 'marca', 'caracteristicas'])->mapWithKeys(fn (string $campo): array => [$campo => $get($campo)])->all())
                                     ->schema(self::camposDelDiferencial())
                                     ->action(function (array $data, Get $get, Set $set, HasSchemas $livewire): void {
                                         $pesoAnterior = $get('peso_kg');
@@ -193,17 +194,18 @@ class SkuForm
                         CampoCatalogo::make('grupo')
                             ->label('Grupo')
                             ->helperText('Opcional. Reúne varias categorías.'),
+                        CampoCaracteristicas::make('caracteristicas')
+                            ->columnSpanFull(),
                         TagsInput::make('etiquetas')
-                            ->label('Etiquetas')
+                            ->label('Etiquetas para buscar')
                             ->placeholder('Escriba una y presione Enter')
-                            ->live()
                             ->suggestions(fn (): array => array_values(Etiqueta::enUso()))
                             ->splitKeys([','])
                             ->nestedRecursiveRules(['max:'.Etiqueta::LARGO_MAXIMO])
                             ->afterStateHydrated(fn (TagsInput $component, ?Sku $record): TagsInput => $component->state($record?->etiquetas->pluck('nombre')->all() ?? []))
                             ->dehydrated(false)
                             ->saveRelationshipsUsing(fn (Sku $record, ?array $state): bool => $record->etiquetar($state ?? []))
-                            ->helperText('Opcional. Puede poner varias, como Promoción o Envases. Sirven para buscar y filtrar SKU.')
+                            ->helperText('Opcional. Puede poner varias, como Promoción o Envases. Son palabras para buscar y filtrar SKU, no la etiqueta que lleva el envase.')
                             ->columnSpanFull(),
                         Textarea::make('descripcion')
                             ->label('Descripción')
@@ -402,12 +404,7 @@ class SkuForm
                 ->maxValue(9999999.999),
             CampoCatalogo::make('marca')
                 ->label('Marca'),
-            TagsInput::make('etiquetas')
-                ->label('Etiquetas')
-                ->placeholder('Escriba una y presione Enter')
-                ->suggestions(fn (): array => array_values(Etiqueta::enUso()))
-                ->splitKeys([','])
-                ->nestedRecursiveRules(['max:'.Etiqueta::LARGO_MAXIMO]),
+            CampoCaracteristicas::make('caracteristicas'),
         ];
     }
 
@@ -419,7 +416,7 @@ class SkuForm
             is_numeric($get('peso_kg')) ? (float) $get('peso_kg') : null,
             self::enum(PrecioPor::class, $get('precio_por')),
             $get('marca'),
-            $get('etiquetas') ?? [],
+            $get('caracteristicas'),
         );
     }
 
@@ -439,7 +436,7 @@ class SkuForm
     {
         $otro = self::identico($get, $record);
 
-        return $otro === null ? null : "El nombre \"{$otro->nombre}\" ya es de {$otro->codigo} (".implode(', ', array_filter([$otro->datosPresentacion?->nombre, $otro->estado->value])).') y nada los distingue. Agregue un diferencial: presentación, peso, a granel, marca o etiqueta.';
+        return $otro === null ? null : "El nombre \"{$otro->nombre}\" ya es de {$otro->codigo} (".implode(', ', array_filter([$otro->datosPresentacion?->nombre, $otro->estado->value])).') y nada los distingue. Agregue un diferencial: '.Diferencial::LISTA.'.';
     }
 
     /** Con qué SKU comparte el nombre y qué los distingue. */

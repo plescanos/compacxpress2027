@@ -18,6 +18,7 @@ use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Str;
 
 class SkusTable
 {
@@ -55,6 +56,15 @@ class SkusTable
                     ->placeholder('—')
                     ->searchable()
                     ->wrap()
+                    ->toggleable(),
+                TextColumn::make('caracteristicas')
+                    ->label('Características')
+                    ->state(fn (Sku $record): array => Sku::textosDeCaracteristicas($record->caracteristicas)->all())
+                    ->listWithLineBreaks()
+                    ->placeholder('—')
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->conCaracteristica(
+                        fn (string $texto): bool => str_contains(Str::lower(Str::ascii($texto)), Str::lower(Str::ascii($search))),
+                    ))
                     ->toggleable(),
                 TextColumn::make('marca')
                     ->label('Marca')
@@ -99,6 +109,13 @@ class SkusTable
                     ->query(fn (Builder $query, array $data): Builder => blank($data['values'] ?? null)
                         ? $query
                         : $query->whereHas('etiquetas', fn (Builder $etiquetas): Builder => $etiquetas->whereIn('slug', $data['values']))),
+                SelectFilter::make('caracteristicas')
+                    ->label('Características')
+                    ->multiple()
+                    ->options(fn (): array => self::caracteristicasEnUso())
+                    ->query(fn (Builder $query, array $data): Builder => blank($data['values'] ?? null)
+                        ? $query
+                        : $query->conCaracteristica(fn (string $texto): bool => in_array($texto, $data['values'], true))),
                 Filter::make('sin_precio')
                     ->label('Solo los que no tienen precio')
                     ->query(fn (Builder $query): Builder => $query->whereNull('precio_base')),
@@ -118,6 +135,14 @@ class SkusTable
             ->emptyStateIcon(Heroicon::OutlinedCube)
             ->emptyStateHeading('Todavía no hay SKU')
             ->emptyStateDescription('Cree el primero con "Crear SKU" o traiga todos juntos con "Cargar SKU".');
+    }
+
+    /** @return array<string, string> */
+    private static function caracteristicasEnUso(): array
+    {
+        return Sku::query()->whereNotNull('caracteristicas')->distinct()->pluck('caracteristicas')
+            ->flatMap(fn (array $pares): array => Sku::textosDeCaracteristicas($pares)->all())
+            ->unique()->sort()->mapWithKeys(fn (string $texto): array => [$texto => $texto])->all();
     }
 
     /** $12.50, o con el tercer decimal solo si lo tiene. */

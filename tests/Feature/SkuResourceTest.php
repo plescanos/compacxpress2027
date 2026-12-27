@@ -114,19 +114,19 @@ class SkuResourceTest extends TestCase
         $sku = Sku::factory()->create(['codigo' => 'AB-1', 'nombre' => 'Jabón líquido', 'presentacion' => '1 Galón', 'marca' => null, 'peso_kg' => 1]);
 
         $pagina = Livewire::test(CreateSku::class)
-            ->fillForm(['nombre' => 'JABON LIQUIDO', 'codigo' => 'AB-2', 'categoria' => 'cocina', 'presentacion' => '1_galon', 'precio_base' => 2, 'peso_kg' => 1])
+            ->fillForm(['nombre' => 'JABON LIQUIDO', 'codigo' => 'AB-2', 'etiquetas' => ['Hotel'], 'categoria' => 'cocina', 'presentacion' => '1_galon', 'precio_base' => 2, 'peso_kg' => 1])
             ->assertSee('Nombre repetido')
             ->call('create')
             ->assertHasFormErrors(['nombre']);
         $this->assertSame(1, Sku::count());
 
-        $pagina->callAction(TestAction::make('agregarDiferencial')->schemaComponent('avisoNombreRepetido'), ['etiquetas' => ['Hotel']])
+        $pagina->callAction(TestAction::make('agregarDiferencial')->schemaComponent('avisoNombreRepetido'), ['caracteristicas' => [['nombre' => 'Tapa', 'valor' => 'Con dispensador']]])
             ->assertDontSee('Nombre repetido')
-            ->assertSee('Se distingue de AB-1 por: etiquetas.')
+            ->assertSee('Se distingue de AB-1 por: tapa.')
             ->call('create')
             ->assertHasNoFormErrors();
 
-        $this->assertSame(['hotel'], Sku::where('codigo', 'AB-2')->sole()->etiquetas->pluck('slug')->all());
+        $this->assertSame([['nombre' => 'Tapa', 'valor' => 'Con dispensador']], Sku::where('codigo', 'AB-2')->sole()->caracteristicas);
         Livewire::test(CreateSku::class)->set('data.nombre', 'Jabón líquido')->assertSee('Nombre repetido')
             ->set('data.presentacion', '20kg_sellado')->assertDontSee('Nombre repetido')->assertSee('por: presentación, peso');
     }
@@ -325,5 +325,28 @@ class SkuResourceTest extends TestCase
             ->filterTable('sin_peso')
             ->assertCanSeeTableRecords([$sin])
             ->assertCanNotSeeTableRecords([$con]);
+    }
+
+    public function test_characteristics_are_open_and_can_be_searched_and_filtered(): void
+    {
+        $rojo = Sku::factory()->create(['caracteristicas' => [['nombre' => 'Color', 'valor' => 'Rojo']]]);
+        $azul = Sku::factory()->create(['caracteristicas' => [['nombre' => 'COLORES', 'valor' => 'Azul'], ['nombre' => '', 'valor' => 'x']]]);
+        $this->assertSame([['nombre' => 'Color', 'valor' => 'Azul']], $azul->fresh()->caracteristicas);
+
+        Livewire::test(ListSkus::class)
+            ->filterTable('caracteristicas', ['Color: Rojo'])
+            ->assertCanSeeTableRecords([$rojo])->assertCanNotSeeTableRecords([$azul])
+            ->resetTableFilters()
+            ->searchTable('azul')
+            ->assertCanSeeTableRecords([$azul])->assertCanNotSeeTableRecords([$rojo]);
+
+        Livewire::test(EditSku::class, ['record' => $rojo->getKey()])
+            ->fillForm(['caracteristicas' => [['nombre' => 'Tapa', 'valor' => 'Normal'], ['nombre' => 'tapas', 'valor' => 'Con dispensador']]])
+            ->call('save')
+            ->assertHasFormErrors(['caracteristicas'])
+            ->fillForm(['caracteristicas' => []])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertNull($rojo->fresh()->caracteristicas);
     }
 }

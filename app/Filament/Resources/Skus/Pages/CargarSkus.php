@@ -7,7 +7,9 @@ use App\Filament\Resources\Skus\Schemas\SkuForm;
 use App\Filament\Resources\Skus\SkuResource;
 use App\Models\Sku;
 use App\Models\User;
+use App\Support\Caracteristicas;
 use App\Support\CargaSkus;
+use App\Support\Diferencial;
 use App\Support\ImportadorSkus;
 use App\Support\LectorTabla;
 use Closure;
@@ -220,17 +222,16 @@ class CargarSkus extends Page
                 if ($this->cargado || $anterior === null) {
                     return;
                 }
+                $data['caracteristicas'] = Caracteristicas::texto($data['caracteristicas'] ?? []);
+                $anterior['caracteristicas'] = Caracteristicas::texto($anterior['caracteristicas']);
                 // Solo lo que cambió: así, con otra presentación, el volumen se vuelve a calcular.
                 $data = array_filter($data, fn (mixed $valor, string $campo): bool => is_numeric($valor) && is_numeric($anterior[$campo]) ? (float) $valor !== (float) $anterior[$campo] : $valor !== $anterior[$campo], ARRAY_FILTER_USE_BOTH);
 
-                if (isset($data['etiquetas'])) {
-                    $data['etiquetas'] = implode(',', $data['etiquetas']);
-                }
                 $this->correcciones[$fila] = [...$this->correcciones[$fila] ?? [], ...array_map(strval(...), array_filter($data, filled(...)))];
                 $this->repetirRevision();
 
                 if ($this->sinDiferencial($fila) !== null) {
-                    Notification::make()->danger()->title("La fila {$fila} sigue igual a otro SKU")->body('Cambie el nombre, la presentación, el peso, la marca o las etiquetas.')->send();
+                    Notification::make()->danger()->title("La fila {$fila} sigue igual a otro SKU")->body('Cambie el nombre o agregue un diferencial: '.Diferencial::LISTA.'.')->send();
                 }
             });
     }

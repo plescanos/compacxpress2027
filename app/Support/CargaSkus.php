@@ -35,6 +35,7 @@ final class CargaSkus
         'presentacion' => '1 Galón',
         'marca' => 'Compac',
         'grupo' => 'General',
+        'caracteristicas' => 'Tapa: Normal; Etiqueta del envase: A color con diseño',
         'etiquetas' => 'Promoción, Envases',
         'estado' => 'activo',
         'precio_base' => 12.5,

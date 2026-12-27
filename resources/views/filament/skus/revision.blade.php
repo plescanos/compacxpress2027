@@ -1,5 +1,6 @@
 @php
     use App\Filament\Resources\Skus\Tables\SkusTable;
+    use App\Support\Diferencial;
 
     $totales = $resultado['totales'] ?? [];
     $tarjetas = [
@@ -18,7 +19,7 @@
         ['codigosPorCorregir', $cargado ? 'Códigos repetidos o faltantes: no se guardaron' : 'Códigos repetidos o faltantes', $cargado ? 'Corríjalos en su archivo y vuelva a subirlo.' : 'Estas filas no se guardarán hasta que cambie su código. Puede hacerlo aquí mismo, sin volver a subir el archivo.', ['Fila', 'Código', 'Qué corregir']],
         ['errores', $cargado ? 'Estas filas no se guardaron' : 'Estas filas no se guardarán', 'Corríjalas en su archivo y vuelva a subirlo. Las demás filas sí se guardan.', ['Fila', 'Código', 'Qué corregir']],
         ['cambiosDeNombre', 'Códigos que ya existen con otro nombre', $cargado ? 'Se actualizó el SKU que ya tenía ese código. Si era otro, corrija su nombre y cargue el nuevo con un código distinto.' : 'Se actualizará el SKU que ya tiene ese código. Si en su archivo es otro SKU, cámbiele el código.', ['Fila', 'Código', 'Nombre actual', 'Nombre en el archivo']],
-        ['nombresRepetidos', $cargado ? 'Nombres repetidos sin diferencial: no se guardaron' : 'Nombres repetidos sin diferencial', 'Se llaman igual que otro SKU y nada los distingue. '.($cargado ? 'Corríjalos en su archivo y vuelva a subirlo.' : 'No se guardarán hasta que cambie la presentación, el peso, la marca, las etiquetas o el nombre. Puede hacerlo aquí mismo.'), ['Fila', 'Código', 'Nombre', 'Igual a']],
+        ['nombresRepetidos', $cargado ? 'Nombres repetidos sin diferencial: no se guardaron' : 'Nombres repetidos sin diferencial', 'Se llaman igual que otro SKU y nada los distingue. '.($cargado ? 'Corríjalos en su archivo y vuelva a subirlo.' : 'No se guardarán hasta que cambie el nombre o agregue un diferencial: '.Diferencial::LISTA.'. Puede hacerlo aquí mismo.'), ['Fila', 'Código', 'Nombre', 'Igual a']],
         ['cambiosDePrecio', $cargado ? 'Cambiaron de precio' : 'Cambiarán de precio', 'Precio sin IVA.', ['Fila', 'Código', 'Antes', 'Después']],
         ['avisos', 'Observaciones', 'Estas filas sí se guardan, pero conviene revisarlas.', ['Fila', 'Código', 'Observación']],
         ['volumenesPorRevisar', 'Volumen por revisar', 'Solo lo ve IT. Después puede encontrarlos en la lista de SKU, con el filtro "Volumen por revisar".', ['Fila', 'Código', 'Observación']],

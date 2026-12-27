@@ -4,46 +4,62 @@ namespace App\Support;
 
 use App\Enums\PrecioPor;
 use App\Models\Sku;
+use Illuminate\Support\Str;
 
 /**
  * Lo que distingue a dos SKU que se llaman igual: pueden repetir el nombre solo si cambia al menos uno de estos datos.
  *
- * @phpstan-type Datos array{presentacion: string, peso: ?float, granel: string, marca: string, etiquetas: string}
+ * Cuenta cualquier característica (App\Support\Caracteristicas), también las que se agreguen después.
+ * Las etiquetas para buscar y filtrar (Promoción...) no cuentan.
+ *
+ * @phpstan-type Datos array{presentacion: string, peso: ?float, granel: string, marca: string, caracteristicas: array<string, array{nombre: string, valor: string}>}
  */
 final class Diferencial
 {
+    /** Para decirle a la persona qué puede cambiar. */
+    public const LISTA = 'presentación, peso, a granel, marca u otra característica, como la tapa o la etiqueta del envase';
+
     /** Nombre de cada dato, para decir cuál los distingue. */
     private const NOMBRES = [
         'presentacion' => 'presentación',
         'peso' => 'peso',
         'granel' => 'venta por unidad o a granel',
         'marca' => 'marca',
-        'etiquetas' => 'etiquetas',
     ];
 
     /**
-     * @param  iterable<string>  $etiquetas  nombres o slugs
+     * @param  ?iterable<array{nombre?: ?string, valor?: ?string}>  $caracteristicas  pueden venir a medio llenar
      * @return Datos
      */
-    public static function datos(?string $presentacion, ?float $peso, ?PrecioPor $precioPor, ?string $marca, iterable $etiquetas): array
+    public static function datos(?string $presentacion, ?float $peso, ?PrecioPor $precioPor, ?string $marca, ?iterable $caracteristicas): array
     {
+        $porClave = [];
+
+        foreach ($caracteristicas ?? [] as $par) {
+            $clave = Caracteristicas::clave((string) ($par['nombre'] ?? ''));
+            $valor = Catalogo::slug((string) ($par['valor'] ?? ''));
+
+            if ($clave !== '' && $valor !== '') {
+                $porClave[$clave] = ['nombre' => $par['nombre'], 'valor' => $valor];
+            }
+        }
+
+        ksort($porClave);
+
         return [
             'presentacion' => Catalogo::slug((string) $presentacion),
             // Hasta un galón el volumen es 1, así que 3.785 y 1 son el mismo; los tamaños menores se distinguen por la presentación.
             'peso' => $peso === null ? null : round((float) PesoSku::volumen($peso), 3),
             'granel' => ($precioPor ?? PrecioPor::Unidad)->value,
             'marca' => Catalogo::slug((string) $marca),
-            'etiquetas' => collect($etiquetas)->map(fn (string $etiqueta): string => Catalogo::slug($etiqueta))->filter()->unique()->sort()->implode(','),
+            'caracteristicas' => $porClave,
         ];
     }
 
-    /**
-     * @param  iterable<string>|null  $etiquetas  las que va a tener, si todavía no se guardan
-     * @return Datos
-     */
-    public static function deSku(Sku $sku, ?iterable $etiquetas = null): array
+    /** @return Datos */
+    public static function deSku(Sku $sku): array
     {
-        return self::datos($sku->presentacion, $sku->peso_kg === null ? null : (float) $sku->peso_kg, $sku->precio_por, $sku->marca, $etiquetas ?? $sku->etiquetas->pluck('slug'));
+        return self::datos($sku->presentacion, $sku->peso_kg === null ? null : (float) $sku->peso_kg, $sku->precio_por, $sku->marca, $sku->caracteristicas);
     }
 
     /**
@@ -55,10 +71,16 @@ final class Diferencial
      */
     public static function entre(array $nuevo, array $otro): array
     {
-        return array_values(array_filter(
+        $distintas = array_filter(
+            $nuevo['caracteristicas'],
+            fn (array $par, string|int $clave): bool => $par['valor'] !== ($otro['caracteristicas'][$clave]['valor'] ?? null),
+            ARRAY_FILTER_USE_BOTH,
+        );
+
+        return [...array_values(array_filter(
             self::NOMBRES,
             fn (string $dato): bool => filled($nuevo[$dato]) && $nuevo[$dato] !== $otro[$dato],
             ARRAY_FILTER_USE_KEY,
-        ));
+        )), ...array_map(Str::lcfirst(...), array_column($distintas, 'nombre'))];
     }
 }

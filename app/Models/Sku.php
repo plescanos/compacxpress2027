@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\EstadoSku;
 use App\Enums\PrecioPor;
 use App\Enums\TarifaIva;
+use App\Support\Caracteristicas;
 use App\Support\Catalogo;
 use App\Support\PesoSku;
 use Database\Factories\SkuFactory;
@@ -16,6 +17,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Support\Collection as Lista;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -34,9 +36,10 @@ use Illuminate\Support\Str;
  * @property TarifaIva $iva
  * @property ?string $peso_kg
  * @property ?string $foto
+ * @property ?list<array{nombre: string, valor: string}> $caracteristicas
  */
 #[Fillable([
-    'codigo', 'nombre', 'descripcion', 'estado', 'categoria', 'presentacion', 'marca', 'grupo',
+    'codigo', 'nombre', 'descripcion', 'estado', 'categoria', 'presentacion', 'marca', 'grupo', 'caracteristicas',
     'precio_base', 'precio_por', 'contenido', 'iva', 'peso_kg', 'foto', 'legacy_id',
 ])]
 class Sku extends Model
@@ -64,6 +67,7 @@ class Sku extends Model
             'precio_base' => 'decimal:3',
             'contenido' => 'decimal:3',
             'peso_kg' => 'decimal:3',
+            'caracteristicas' => 'json:unicode',
         ];
     }
 
@@ -77,6 +81,10 @@ class Sku extends Model
                 if ($sku->isDirty($columna)) {
                     $sku->{$columna} = Catalogo::registrar($columna, $sku->{$columna});
                 }
+            }
+            if ($sku->isDirty('caracteristicas')) {
+                $conocidas = Caracteristicas::conocidas();
+                $sku->caracteristicas = Caracteristicas::normalizar($sku->caracteristicas, $conocidas) ?: null;
             }
         });
 
@@ -140,7 +148,7 @@ class Sku extends Model
             ->filter(fn (string $otro): bool => Catalogo::slug($otro) === $clave)
             ->keys();
 
-        return self::query()->with('etiquetas')->findMany($ids);
+        return self::query()->findMany($ids);
     }
 
     /** Categoría con su nombre, orden y color; `categoria` es solo el slug. */
@@ -178,6 +186,29 @@ class Sku extends Model
     public function scopeConEtiqueta(Builder $query, string $etiqueta): Builder
     {
         return $query->whereHas('etiquetas', fn (Builder $etiquetas): Builder => $etiquetas->where('slug', Catalogo::slug($etiqueta)));
+    }
+
+    /**
+     * SKU con alguna característica que cumple la condición.
+     *
+     * @param  callable(string): bool  $cumple  recibe el texto "Tapa: Con dispensador"
+     */
+    public function scopeConCaracteristica(Builder $query, callable $cumple): Builder
+    {
+        // Se comparan los textos guardados completos: así no depende de cómo busca cada base dentro de un JSON.
+        $guardados = self::query()->toBase()->whereNotNull('caracteristicas')->distinct()->pluck('caracteristicas')
+            ->filter(fn (string $json): bool => self::textosDeCaracteristicas(json_decode($json, true))->contains($cumple));
+
+        return $query->whereIn('caracteristicas', $guardados);
+    }
+
+    /**
+     * @param  ?list<array{nombre: string, valor: string}>  $pares
+     * @return Lista<int, string> "Tapa: Con dispensador"
+     */
+    public static function textosDeCaracteristicas(?array $pares): Lista
+    {
+        return collect($pares)->map(fn (array $par): string => Caracteristicas::texto([$par]));
     }
 
     public function scopeActivos(Builder $query): Builder

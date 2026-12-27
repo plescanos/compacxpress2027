@@ -35,6 +35,7 @@ final class ImportadorSkus
         'categoria' => ['categoria'],
         'presentacion' => ['presentacion'],
         'marca' => ['marca'],
+        'caracteristicas' => ['caracteristicas', 'caracteristica'],
         'grupo' => ['grupo', 'nombre_grupo'],
         'estado' => ['estado', 'status'],
         'precio_base' => ['precio_base'],
@@ -71,7 +72,7 @@ final class ImportadorSkus
     /** @var array<int|string, int> fila => SKU que ya existía antes de la carga y tiene ese código o ese nombre */
     public array $existentes = [];
 
-    /** @var array<int|string, array{nombre: string, presentacion: ?string, marca: ?string, peso_kg: ?float, etiquetas: list<string>}> fila de => lo que tiene, para agregarle un diferencial */
+    /** @var array<int|string, array{nombre: string, presentacion: ?string, marca: ?string, peso_kg: ?float, caracteristicas: list<array{nombre: string, valor: string}>}> fila de => lo que tiene, para agregarle un diferencial */
     public array $sinDiferencial = [];
 
     /** @var array<string, array<int, array{0: string, 1: array<string, mixed>}>>|null nombre => código y datos de Diferencial de cada SKU que lo tiene, por id */
@@ -88,6 +89,9 @@ final class ImportadorSkus
 
     /** @var array<string, int> tablas antiguas que no se cargaron => filas que tenían un id de ellas */
     public array $tablasQueFaltan = [];
+
+    /** @var array<string, list<string>>|null nombre => valores, con los que va trayendo el archivo */
+    private ?array $caracteristicasConocidas = null;
 
     /** @var array<string, int|string> código => fila donde ya salió */
     private array $vistos = [];
@@ -181,25 +185,10 @@ final class ImportadorSkus
 
         $this->porNombre = [];
 
-        foreach (Sku::query()->with('etiquetas')->get() as $sku) {
+        foreach (Sku::query()->get() as $sku) {
             $this->porNombre[Catalogo::slug($sku->nombre)][$sku->id] = [$sku->codigo, Diferencial::deSku($sku)];
             $this->previos[$sku->id] = true;
         }
-    }
-
-    /**
-     * Etiquetas con las que quedaría el SKU al guardar la fila.
-     *
-     * @param  ?list<string>  $etiquetas
-     * @param  array<string, mixed>  $fila
-     * @return list<string>
-     */
-    private function etiquetasFinales(Sku $sku, ?array $etiquetas, array $fila): array
-    {
-        return array_values(array_filter([
-            ...$etiquetas ?? ($sku->exists ? $sku->etiquetas->pluck('nombre')->all() : []),
-            $this->subcategoriaSinTamano($fila),
-        ]));
     }
 
     /**
@@ -224,14 +213,14 @@ final class ImportadorSkus
 
             $this->totales['con_error']++;
             $this->totales['nombres_repetidos']++;
-            $this->errores[] = [$numero, $sku->codigo, "Se llama igual que {$codigo} y nada los distingue: cambie el nombre, la presentación, el peso, la marca o las etiquetas."];
+            $this->errores[] = [$numero, $sku->codigo, "Se llama igual que {$codigo} y nada los distingue: cambie el nombre o agregue un diferencial (".Diferencial::LISTA.').'];
             $this->nombresRepetidos[] = [$numero, $sku->codigo, $sku->nombre, $codigo];
             $this->sinDiferencial[$numero] = [
                 'nombre' => $sku->nombre,
                 'presentacion' => $sku->presentacion,
                 'marca' => $sku->marca,
                 'peso_kg' => $sku->peso_kg === null ? null : (float) $sku->peso_kg,
-                'etiquetas' => $diferencial['etiquetas'] === '' ? [] : explode(',', $diferencial['etiquetas']),
+                'caracteristicas' => $sku->caracteristicas ?? [],
             ];
             if (isset($this->previos[$id])) {
                 $this->existentes[$numero] = $id;
@@ -292,7 +281,7 @@ final class ImportadorSkus
             $contador = $sku->peso_kg === null ? 'sin_peso' : 'peso_calculado';
         }
 
-        $diferencial = Diferencial::deSku($sku, $this->etiquetasFinales($sku, $etiquetas, $fila));
+        $diferencial = Diferencial::deSku($sku);
 
         if ($this->esIdentico($numero, $sku, $diferencial)) {
             return;
@@ -401,6 +390,7 @@ final class ImportadorSkus
             'categoria' => $categoria,
             'presentacion' => $presentacion,
             'marca' => Catalogo::normalizar('marca', $dato('marca') ?? $this->texto($numero, $codigo, $fila, 'marca_id', 'marca', 'marca')),
+            'caracteristicas' => $this->caracteristicas($dato('caracteristicas')),
             'grupo' => Catalogo::normalizar('grupo', $dato('grupo') ?? $this->texto($numero, $codigo, $fila, 'grupo_sku_id', 'grupo_sku', 'nombre_grupo')),
             'estado' => $this->estado($numero, $codigo, $fila),
             'precio_base' => $precio ?? $precioAntiguo,
@@ -409,6 +399,22 @@ final class ImportadorSkus
             'iva' => $this->iva($numero, $codigo, $fila),
             'peso_kg' => $this->peso($numero, $codigo, $fila),
         ], fn (mixed $valor): bool => $valor !== null)];
+    }
+
+    /**
+     * Null si la fila no trae: conserva las que tenga.
+     *
+     * @return ?list<array{nombre: string, valor: string}>
+     */
+    private function caracteristicas(?string $texto): ?array
+    {
+        if ($texto === null) {
+            return null;
+        }
+
+        $this->caracteristicasConocidas ??= Caracteristicas::conocidas();
+
+        return Caracteristicas::normalizar(Caracteristicas::desdeTexto($texto), $this->caracteristicasConocidas);
     }
 
     private function buscar(string $codigo, ?int $idAntiguo): Sku
