@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Http\File;
 use Illuminate\Support\Collection as Lista;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -263,5 +264,23 @@ class Sku extends Model
         }
 
         return $this->foto_archivo ?? (filled($this->foto) ? basename($this->foto) : null);
+    }
+
+    public static function esFoto(string $ruta): bool
+    {
+        return is_file($ruta) && in_array(mime_content_type($ruta), ['image/jpeg', 'image/png', 'image/webp'], true);
+    }
+
+    /** Copia el archivo como foto del SKU. El original no cambia. */
+    public function ponerFoto(string $ruta): bool
+    {
+        if (! self::esFoto($ruta)) {
+            return false;
+        }
+
+        $nombre = "importado-{$this->id}.".Str::lower(pathinfo($ruta, PATHINFO_EXTENSION));
+        Storage::disk(self::DISCO_FOTOS)->putFileAs('skus', new File($ruta), $nombre);
+
+        return $this->update(['foto' => "skus/{$nombre}"]);
     }
 }

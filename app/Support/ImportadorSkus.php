@@ -9,9 +9,7 @@ use App\Models\Categoria;
 use App\Models\Etiqueta;
 use App\Models\Presentacion;
 use App\Models\Sku;
-use Illuminate\Http\File;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -736,7 +734,7 @@ final class ImportadorSkus
 
         $ruta = rtrim($this->carpetaFotos, '/').'/'.basename($nombre);
 
-        if (! is_file($ruta) || ! in_array(mime_content_type($ruta), ['image/jpeg', 'image/png', 'image/webp'], true)) {
+        if (! Sku::esFoto($ruta)) {
             $this->aviso($numero, $sku->codigo, "No se encontró la foto \"{$nombre}\" o no es JPG, PNG o WEBP.");
 
             return false;
@@ -748,10 +746,10 @@ final class ImportadorSkus
             return false;
         }
 
-        $destino = "skus/importado-{$sku->id}.".Str::lower(pathinfo($ruta, PATHINFO_EXTENSION));
-        Storage::disk(Sku::DISCO_FOTOS)->putFileAs('skus', new File($ruta), basename($destino));
+        $anterior = $sku->foto;
+        $sku->ponerFoto($ruta);
 
-        return $sku->foto !== $destino && $sku->update(['foto' => $destino]);
+        return $sku->foto !== $anterior;
     }
 
     /** @param  array<string, mixed>  $fila */
