@@ -12,7 +12,7 @@ class ManagePresentaciones extends ManageRecords
 
     public function getSubheading(): string
     {
-        return 'Cómo viene cada SKU: 1 Galón, 20Kg. Dispensador... Se puede borrar solo si ningún SKU la usa.';
+        return 'Cómo viene cada SKU: 1 Galón, 20Kg. Dispensador... El volumen es el número con el que se calcula el flete. Se puede borrar solo si ningún SKU la usa.';
     }
 
     protected function getHeaderActions(): array

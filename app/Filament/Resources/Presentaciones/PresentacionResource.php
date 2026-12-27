@@ -6,12 +6,15 @@ use App\Filament\Resources\Presentaciones\Pages\ManagePresentaciones;
 use App\Filament\Resources\Skus\Tables\SkusTable;
 use App\Models\Presentacion;
 use App\Support\Catalogo;
+use App\Support\PesoSku;
 use BackedEnum;
 use Closure;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -40,6 +43,14 @@ class PresentacionResource extends Resource
                 ->label('Nombre')
                 ->required()
                 ->maxLength(100)
+                ->placeholder('20Kg. Dispensador')
+                ->live(onBlur: true)
+                ->afterStateUpdated(function (?string $state, ?string $old, Get $get, Set $set): void {
+                    // Un volumen escrito a mano manda: solo se llena si está vacío o si salió del nombre anterior.
+                    if (blank($get('contenido')) || (float) $get('contenido') === PesoSku::desdeTexto($old)) {
+                        $set('contenido', PesoSku::desdeTexto($state));
+                    }
+                })
                 ->rule(fn (?Presentacion $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($record): void {
                     $slug = Catalogo::normalizar(Presentacion::COLUMNA, $value);
                     $registrada = Presentacion::query()->where('slug', $slug)->first();
@@ -56,13 +67,13 @@ class PresentacionResource extends Resource
                 ->maxValue(1000000)
                 ->helperText('De menor a mayor en las listas. Vacío: va al final.'),
             TextInput::make('contenido')
-                ->label('Contenido')
+                ->label('Volumen para el flete')
                 ->numeric()
-                ->suffix('kg o L')
+                ->suffix('kg')
                 ->step(0.001)
                 ->minValue(0.001)
                 ->maxValue(9999999.999)
-                ->helperText('Kilos o litros que trae. De aquí salen el peso propuesto y el precio a granel. Vacío: se lee del nombre; "1 Galón" son 3.785. Cambiarlo no modifica los SKU ya creados.'),
+                ->helperText('Solo el número, en kilos (1 litro = 1 kilo). Se llena solo con lo que dice el nombre: "20Kg. Dispensador" son 20 y "1 Galón" son 3.785. Puede corregirlo. Los SKU nuevos toman este peso; los ya creados conservan el suyo.'),
         ]);
     }
 
@@ -73,9 +84,9 @@ class PresentacionResource extends Resource
                 TextColumn::make('orden')->label('Orden')->sortable(),
                 TextColumn::make('nombre')->label('Nombre')->searchable()->sortable(),
                 TextColumn::make('contenido')
-                    ->label('Contenido')
-                    ->state(fn (Presentacion $record): ?string => $record->contenido === null ? null : SkusTable::numero((float) $record->contenido).' kg o L')
-                    ->placeholder('No es un tamaño'),
+                    ->label('Volumen para el flete')
+                    ->state(fn (Presentacion $record): ?string => $record->contenido === null ? null : SkusTable::numero((float) $record->contenido).' kg')
+                    ->placeholder('Sin volumen fijo'),
                 TextColumn::make('usos')
                     ->label('SKU que la usan')
                     ->state(fn (Presentacion $record): int => $record->skus()->count()),

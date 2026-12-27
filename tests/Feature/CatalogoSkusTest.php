@@ -31,6 +31,22 @@ class CatalogoSkusTest extends TestCase
         Filament::setCurrentPanel('admin');
     }
 
+    public function test_volume_is_proposed_from_the_name_and_a_typed_one_wins(): void
+    {
+        Livewire::test(ManagePresentaciones::class)
+            ->mountAction('create')
+            ->fillForm(['nombre' => '20Kg. Tambor'])
+            ->assertSchemaStateSet(['contenido' => 20.0])
+            ->fillForm(['nombre' => '25Kg. Tambor'])
+            ->assertSchemaStateSet(['contenido' => 25.0])
+            ->fillForm(['contenido' => 26])
+            ->fillForm(['nombre' => '30Kg. Tambor'])
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(26.0, (float) Presentacion::where('slug', '30kg_tambor')->sole()->contenido);
+    }
+
     public function test_renaming_a_category_does_not_detach_its_skus(): void
     {
         $sku = Sku::factory()->create(['categoria' => 'Cocina']);

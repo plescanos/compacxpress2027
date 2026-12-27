@@ -101,7 +101,8 @@ final class ImportadorSkus
     }
 
     /**
-     * Kilos o litros de una subcategoría antigua. `volumen_total` solo los trae en las de dispensador; en las demás es 1.
+     * Kilos o litros de una subcategoría antigua. `volumen_total` solo los trae en las de dispensador; en las demás es 1,
+     * porque ahí multiplicaba el precio por kilo del envase: ese 1 no es un peso y no se copia.
      *
      * @param  array<string, mixed>  $fila
      */
