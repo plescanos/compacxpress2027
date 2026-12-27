@@ -12,6 +12,7 @@ use App\Support\CargaSkus;
 use App\Support\Diferencial;
 use App\Support\ImportadorSkus;
 use App\Support\LectorTabla;
+use App\Support\SkusRepetidos;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
@@ -104,7 +105,7 @@ class CargarSkus extends Page
                         FileUpload::make('archivos')
                             ->label('Archivos .xlsx o .csv')
                             ->multiple()
-                            ->maxFiles(count(CargaSkus::TABLAS) + 1)
+                            ->maxFiles(fn (): int => count(CargaSkus::TABLAS) + (User::veAvisosDeIt() ? 2 : 1))
                             ->maxSize(10240)
                             ->storeFiles(false)
                             ->previewable(false)
@@ -119,7 +120,17 @@ class CargarSkus extends Page
                             ->helperText(fn (): ?string => User::veAvisosDeIt() ? 'Del extranet antiguo, suba juntas: productos, '.implode(', ', array_keys(CargaSkus::TABLAS)).'. Con ellas se convierten los números (categoria_id 5) en palabras (Cocina).' : null),
                     ]),
                 Section::make(fn (): string => $this->cargado ? '2. Resultado de la carga' : '2. Revise antes de guardar')
+                    ->key('revision')
                     ->visible(fn (): bool => $this->resultado !== null)
+                    ->headerActions([
+                        Action::make('descargarRepetidos')
+                            ->label('Descargar repetidos en Excel')
+                            ->tooltip('Solo lo ve IT. Trae los códigos y nombres repetidos para corregirlos y volver a subirlos con los mismos archivos.')
+                            ->icon(Heroicon::OutlinedArrowDownTray)
+                            ->color('gray')
+                            ->visible(fn (): bool => User::veAvisosDeIt())
+                            ->action(fn (): ?BinaryFileResponse => $this->descargarRepetidos()),
+                    ])
                     ->schema([
                         Aviso::make(fn (): string => 'Todavía no se guarda nada. '.$this->porCargar())
                             ->key('avisoRevision')
@@ -261,6 +272,12 @@ class CargarSkus extends Page
         if (($importador = $this->ejecutar($archivos, prueba: true)) !== null) {
             $this->resultado = $this->resumir($importador);
             $this->revisados = self::huella($archivos);
+
+            if ($importador->corregidasEnExcel !== null) {
+                Notification::make()->info()->title($importador->corregidasEnExcel === 0
+                    ? 'El Excel de repetidos no trae cambios'
+                    : "Se usarán los cambios de {$importador->corregidasEnExcel} filas del Excel de repetidos")->send();
+            }
         }
     }
 
@@ -293,27 +310,73 @@ class CargarSkus extends Page
         set_time_limit(300);
 
         try {
-            $rutas = [];
-
-            foreach ($archivos as $archivo) {
-                if (isset($rutas[$archivo->getClientOriginalName()])) {
-                    throw new RuntimeException("Subió dos veces \"{$archivo->getClientOriginalName()}\". Deje solo uno.");
-                }
-
-                $rutas[$archivo->getClientOriginalName()] = $archivo->getRealPath();
-            }
-
-            return CargaSkus::ejecutar(CargaSkus::reconocer($rutas), $prueba, correcciones: $this->correcciones);
+            return CargaSkus::ejecutar($this->tablas($archivos), $prueba, correcciones: $this->correcciones);
         } catch (RuntimeException $error) {
-            // Los errores de la base también son RuntimeException, pero su texto no ayuda a la persona.
-            if ($error::class !== RuntimeException::class) {
-                throw $error;
-            }
-
-            $this->addError('data.archivos', $error->getMessage());
+            $this->mostrarError($error);
 
             return null;
         }
+    }
+
+    /** Los errores de la base también son RuntimeException, pero su texto no ayuda a la persona. */
+    private function mostrarError(RuntimeException $error): void
+    {
+        if ($error::class !== RuntimeException::class) {
+            throw $error;
+        }
+
+        $this->addError('data.archivos', $error->getMessage());
+    }
+
+    /**
+     * @param  array<TemporaryUploadedFile>  $archivos
+     * @return array<string, string> tabla => ruta
+     */
+    private function tablas(array $archivos): array
+    {
+        $rutas = [];
+
+        foreach ($archivos as $archivo) {
+            if (isset($rutas[$archivo->getClientOriginalName()])) {
+                throw new RuntimeException("Subió dos veces \"{$archivo->getClientOriginalName()}\". Deje solo uno.");
+            }
+
+            $rutas[$archivo->getClientOriginalName()] = $archivo->getRealPath();
+        }
+
+        $tablas = CargaSkus::reconocer($rutas);
+
+        if (isset($tablas[SkusRepetidos::TABLA]) && ! User::veAvisosDeIt()) {
+            throw new RuntimeException('El Excel de repetidos solo lo puede subir IT.');
+        }
+
+        return $tablas;
+    }
+
+    private function descargarRepetidos(): ?BinaryFileResponse
+    {
+        set_time_limit(300);
+        $ruta = tempnam(sys_get_temp_dir(), 'repetidos');
+
+        try {
+            // Si ya se subió uno corregido, los nuevos salen del archivo original y con esos cambios puestos.
+            $tablas = $this->tablas($this->form->getState()['archivos']);
+            $escritas = isset($tablas[SkusRepetidos::TABLA]) ? SkusRepetidos::correcciones($tablas[SkusRepetidos::TABLA], $tablas[CargaSkus::PRODUCTOS]) : [];
+            unset($tablas[SkusRepetidos::TABLA]);
+            $cantidad = SkusRepetidos::descargar($ruta, $tablas, array_replace_recursive($escritas, $this->correcciones));
+        } catch (RuntimeException $error) {
+            $this->mostrarError($error);
+
+            return null;
+        }
+
+        if ($cantidad === 0) {
+            Notification::make()->success()->title('No hay códigos ni nombres repetidos')->send();
+
+            return null;
+        }
+
+        return response()->download($ruta, 'sku-repetidos.xlsx')->deleteFileAfterSend();
     }
 
     private function olvidarRevision(): void

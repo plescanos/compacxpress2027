@@ -11,6 +11,7 @@ use App\Models\Sku;
 use App\Models\User;
 use App\Support\CargaSkus;
 use App\Support\LectorTabla;
+use App\Support\SkusRepetidos;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -225,5 +226,114 @@ class CargarSkusPageTest extends TestCase
         $this->assertTrue($propio->fresh()->hasPermissionTo('productos.cargar'));
         $this->assertTrue(Role::findByName('it', 'web')->hasPermissionTo('productos.cargar'));
         $this->assertFalse(Role::findByName('asesor', 'web')->hasPermissionTo('productos.cargar'));
+    }
+
+    /**
+     * Descarga los repetidos, llena las columnas nuevas y devuelve el Excel como CSV para subirlo.
+     *
+     * @param  array<int, array<string, string>>  $cambios  fila del archivo => columna => valor
+     * @return array{0: UploadedFile, 1: array<int|string, array<string, mixed>>}
+     */
+    private function corregirRepetidos(string $productos, array $cambios): array
+    {
+        $entrada = tempnam(sys_get_temp_dir(), 'productos');
+        $excel = tempnam(sys_get_temp_dir(), 'repetidos');
+        file_put_contents($entrada, $productos);
+        SkusRepetidos::descargar($excel, [CargaSkus::PRODUCTOS => $entrada]);
+        $filas = array_values(iterator_to_array(LectorTabla::leer($excel)));
+        $lineas = [array_keys($filas[0])];
+
+        foreach ($filas as $fila) {
+            $lineas[] = array_values([...$fila, ...$cambios[$fila['fila_del_archivo']] ?? []]);
+        }
+
+        $csv = implode("\n", array_map(fn (array $celdas): string => implode(',', array_map(fn (mixed $celda): string => '"'.str_replace('"', '""', (string) $celda).'"', $celdas)), $lineas));
+
+        return [$this->csv('sku-repetidos.csv', $csv), array_column($filas, null, 'fila_del_archivo')];
+    }
+
+    public function test_it_corrects_all_the_repeated_ones_in_excel_and_loads_them_at_once(): void
+    {
+        $this->actingAs($this->empleado('it'));
+        $cloro = Sku::factory()->create(['codigo' => 'A-1', 'nombre' => 'Cloro', 'presentacion' => null, 'marca' => null, 'peso_kg' => 1]);
+        $ajeno = Sku::factory()->create(['codigo' => 'Z-9', 'nombre' => 'Ajeno']);
+        $productos = "codigo,nombre,peso_kg,pvp\nA-1,Cloro,1,5\nA-1,Cloro,1,6\nB-1,Cera,1,7\nB-2,CERA,1,8\nC-1,Único,1,9\nZ-9,Ajeno,1,doce\n";
+
+        [$excel, $filas] = $this->corregirRepetidos($productos, [
+            2 => ['codigo_nuevo' => 'a-10'],
+            3 => ['caracteristicas_nuevas' => 'Tapa: Con dispensador'],
+            5 => ['volumen_nuevo' => '20'],
+        ]);
+
+        // El segundo A-1 repite también el nombre, y se ve desde la primera descarga.
+        $this->assertSame([2 => 'Código y Nombre', 3 => 'Código y Nombre', 4 => 'Nombre', 5 => 'Nombre'], array_map(fn (array $fila): string => $fila['que_se_repite'], $filas));
+        $this->assertSame('fila 2', $filas[3]['igual_a']);
+
+        $archivos = [$this->csv('productos.csv', $productos), $excel];
+        $revisar = fn () => Livewire::test(CargarSkus::class)->fillForm(['archivos' => $archivos])->call('revisar')->assertHasNoFormErrors();
+        $pagina = $revisar()->assertActionVisible(TestAction::make('descargarRepetidos')->schemaComponent('revision'));
+        $this->assertSame([0, 0, 1], [$pagina->get('resultado.totales.codigos_repetidos'), $pagina->get('resultado.totales.nombres_repetidos'), $pagina->get('resultado.totales.con_error')]);
+        $this->assertSame('A-1', $cloro->fresh()->codigo);
+        $pagina->call('cargar');
+
+        // El guardado cambia de código, no se duplica, y el que lo repetía queda con el anterior.
+        $esperado = ['A-1' => 'Cloro', 'A-10' => 'Cloro', 'B-1' => 'Cera', 'B-2' => 'CERA', 'C-1' => 'Único', 'Z-9' => 'Ajeno'];
+        $this->assertSame($esperado, Sku::orderBy('codigo')->pluck('nombre', 'codigo')->all());
+        $this->assertSame(['A-10', 5.0], [$cloro->fresh()->codigo, $cloro->fresh()->precioConIva()]);
+        $this->assertEquals($ajeno->getAttributes()['pvp'], $ajeno->fresh()->pvp);
+
+        // Repetir la misma carga no crea ni cambia nada.
+        $revisar()->assertSet('resultado.totales.nuevos', 0)->assertSet('resultado.totales.actualizados', 0)->assertSet('resultado.totales.con_error', 1);
+    }
+
+    public function test_an_excel_correction_never_replaces_another_sku(): void
+    {
+        $this->actingAs($this->empleado('it'));
+        Sku::factory()->create(['codigo' => 'Z-9', 'nombre' => 'Ajeno']);
+        $productos = "codigo,nombre\nA-1,Cloro\nA-1,Cera\n";
+        [$excel] = $this->corregirRepetidos($productos, [3 => ['codigo_nuevo' => 'Z-9']]);
+
+        Livewire::test(CargarSkus::class)
+            ->fillForm(['archivos' => [$this->csv('productos.csv', $productos), $excel]])
+            ->call('revisar')
+            ->assertSee('El código nuevo ya es de otro SKU')
+            ->assertSet('resultado.totales.nuevos', 1)
+            ->assertSet('resultado.totales.actualizados', 0);
+
+        // Con otro archivo de productos, las filas ya no son las mismas.
+        Livewire::test(CargarSkus::class)
+            ->fillForm(['archivos' => [$this->csv('productos.csv', "codigo,nombre\nA-1,Cera\nA-1,Cloro\n"), $excel]])
+            ->call('revisar')
+            ->assertHasFormErrors(['archivos'])
+            ->assertSee('no coincide con su archivo de productos');
+    }
+
+    public function test_the_excel_of_repeated_ones_is_only_for_it(): void
+    {
+        $productos = "codigo,nombre\nA-1,Cloro\nA-1,Cera\n";
+        [$excel] = $this->corregirRepetidos($productos, [3 => ['codigo_nuevo' => 'A-2']]);
+
+        foreach (['gerente', 'superusuario'] as $rol) {
+            $usuario = $rol === 'gerente' ? $this->empleado($rol) : User::factory()->superusuario()->create();
+            $this->actingAs($usuario);
+
+            Livewire::test(CargarSkus::class)
+                ->fillForm(['archivos' => [$this->csv('productos.csv', $productos)]])
+                ->call('revisar')
+                ->assertDontSee('Descargar repetidos en Excel');
+            Livewire::test(CargarSkus::class)
+                ->fillForm(['archivos' => [$this->csv('productos.csv', $productos), $excel]])
+                ->call('revisar')
+                ->assertSee('solo lo puede subir IT');
+        }
+
+        $this->actingAs($this->empleado('it'));
+        Livewire::test(CargarSkus::class)
+            ->fillForm(['archivos' => [$this->csv('productos.csv', $productos)]])
+            ->call('revisar')
+            ->assertSee('Descargar repetidos en Excel')
+            ->callAction(TestAction::make('descargarRepetidos')->schemaComponent('revision'))
+            ->assertFileDownloaded('sku-repetidos.xlsx');
+        $this->assertSame(0, Sku::count());
     }
 }

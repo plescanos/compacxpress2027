@@ -77,6 +77,12 @@ final class ImportadorSkus
     /** @var array<int|string, array{nombre: string, presentacion: ?string, marca: ?string, peso_kg: ?float, caracteristicas: list<array{nombre: string, valor: string}>}> fila de => lo que tiene, para agregarle un diferencial */
     public array $sinDiferencial = [];
 
+    /** @var array<int|string, array<string, mixed>> fila => código y nombre que trae el archivo y, si se entendió, lo demás de resumen() */
+    public array $leidas = [];
+
+    /** Filas con cambios en el Excel de repetidos; null si no se subió. */
+    public ?int $corregidasEnExcel = null;
+
     /** @var array<string, array<int, array{0: string, 1: array<string, mixed>}>>|null nombre => código y datos de Diferencial de cada SKU que lo tiene, por id */
     private ?array $porNombre = null;
 
@@ -238,6 +244,32 @@ final class ImportadorSkus
         return false;
     }
 
+    /**
+     * Un código nuevo escrito en el Excel de repetidos no puede ser el de otro SKU guardado: lo reemplazaría.
+     *
+     * @param  array<string, mixed>  $diferencial
+     */
+    private function reemplazaAOtro(int|string $numero, Sku $sku, string $nombreAnterior, array $diferencial): bool
+    {
+        $correccion = $this->correcciones[$numero] ?? [];
+
+        if (! isset($correccion['desde_excel'], $correccion['codigo']) || (int) ($correccion['sku_id'] ?? 0) === $sku->id) {
+            return false;
+        }
+
+        // Al subir otra vez el mismo Excel, ese código ya es de este mismo SKU.
+        if (Catalogo::slug($nombreAnterior) === Catalogo::slug($sku->nombre) && Diferencial::deSku(Sku::query()->findOrFail($sku->id)) === $diferencial) {
+            return false;
+        }
+
+        $this->totales['con_error']++;
+        $error = [$numero, $sku->codigo, "El código nuevo ya es de otro SKU: \"{$nombreAnterior}\"."];
+        $this->errores[] = $error;
+        $this->codigosPorCorregir[] = $error;
+
+        return true;
+    }
+
     /** @return list<string> códigos que salieron en el archivo */
     public function codigos(): array
     {
@@ -250,9 +282,41 @@ final class ImportadorSkus
         return $this->totales['nuevos'] + $this->totales['actualizados'] + $this->totales['sin_cambios'] + $this->totales['con_error'];
     }
 
+    /**
+     * Lo que identifica a una fila del archivo.
+     *
+     * @param  array<string, mixed>  $fila
+     * @return array{id: ?string, codigo: string, nombre: string}
+     */
+    public function identidad(array $fila): array
+    {
+        return [
+            'id' => $this->dato($fila, 'id'),
+            'codigo' => (string) Sku::normalizarCodigo($this->dato($fila, 'codigo')),
+            'nombre' => Str::squish((string) $this->dato($fila, 'nombre')),
+        ];
+    }
+
+    /** @return array{sku_id: ?int, codigo: ?string, nombre: ?string, presentacion: ?string, volumen: ?float, marca: ?string, caracteristicas: string, diferencial: array<string, mixed>} */
+    public static function resumen(Sku $sku): array
+    {
+        return [
+            'sku_id' => $sku->id,
+            'codigo' => $sku->codigo,
+            'nombre' => $sku->nombre,
+            'presentacion' => Catalogo::nombre('presentacion', $sku->presentacion),
+            'volumen' => $sku->peso(),
+            'marca' => $sku->marca,
+            'caracteristicas' => Caracteristicas::texto($sku->caracteristicas),
+            'diferencial' => Diferencial::deSku($sku),
+        ];
+    }
+
     /** @param  array<string, mixed>  $fila */
     public function importar(int|string $numero, array $fila): void
     {
+        $identidad = $this->identidad($fila);
+        $this->leidas[$numero] = ['codigo' => $identidad['codigo'], 'nombre' => $identidad['nombre']];
         $fila = [...$fila, ...$this->correcciones[$numero] ?? []];
         $this->indexarNombres();
         $dato = fn (string $campo): ?string => $this->dato($fila, $campo);
@@ -284,7 +348,11 @@ final class ImportadorSkus
         }
 
         $diferencial = Diferencial::deSku($sku);
+        $this->leidas[$numero] = [...self::resumen($sku), 'codigo' => $identidad['codigo'], 'nombre' => $identidad['nombre'] ?: $sku->nombre];
 
+        if (! $nuevo && ! $porId && $this->reemplazaAOtro($numero, $sku, $nombreAnterior, $diferencial)) {
+            return;
+        }
         if ($this->esIdentico($numero, $sku, $diferencial)) {
             return;
         }
@@ -352,7 +420,7 @@ final class ImportadorSkus
 
         $this->vistos[$codigo] = $numero;
         $idAntiguo = ctype_digit((string) $dato('id')) ? (int) $dato('id') : null;
-        $sku = $this->buscar($codigo, $idAntiguo);
+        $sku = $this->buscar($codigo, $idAntiguo, (int) ($this->correcciones[$numero]['sku_id'] ?? 0));
         $nombre = $dato('nombre') === null ? null : Str::squish($dato('nombre'));
         $precio = $this->numero($fila, 'pvp', 'pvp');
         $sinIva = $precio === null ? $this->numero($fila, 'precio_sin_iva', 'precio') : null;
@@ -426,7 +494,8 @@ final class ImportadorSkus
         return Caracteristicas::normalizar(Caracteristicas::desdeTexto($texto), $this->caracteristicasConocidas);
     }
 
-    private function buscar(string $codigo, ?int $idAntiguo): Sku
+    /** @param  int  $corregido  SKU guardado al que se le cambia el código desde el Excel de repetidos; 0 si no aplica */
+    private function buscar(string $codigo, ?int $idAntiguo, int $corregido = 0): Sku
     {
         $porId = $idAntiguo === null ? null : Sku::query()->where('legacy_id', $idAntiguo)->first();
         $porCodigo = Sku::query()->where('codigo', $codigo)->first();
@@ -435,7 +504,7 @@ final class ImportadorSkus
             throw new FilaInvalida("El código ya es de otro SKU: \"{$porCodigo->nombre}\".", porCodigo: true);
         }
 
-        return $porId ?? $porCodigo ?? new Sku;
+        return $porId ?? $porCodigo ?? ($corregido === 0 ? null : Sku::query()->find($corregido)) ?? new Sku;
     }
 
     /**
