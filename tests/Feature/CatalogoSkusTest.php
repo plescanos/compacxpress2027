@@ -197,4 +197,19 @@ class CatalogoSkusTest extends TestCase
         ImportadorSkus::cargarCatalogos([['id' => ord('A'), 'categoria' => 'A', 'orden' => 1]], []);
         $this->assertSame(['C', 'B', 'A'], $lista());
     }
+
+    public function test_the_order_column_is_hidden_and_only_it_can_turn_it_on(): void
+    {
+        foreach ([ManagePresentaciones::class, ManageCategorias::class] as $pagina) {
+            Livewire::test($pagina)->assertTableColumnHidden('orden');
+        }
+
+        $this->actingAs(User::factory()->empresa()->create()->assignRole('it'));
+
+        foreach ([ManagePresentaciones::class, ManageCategorias::class] as $pagina) {
+            $columna = Livewire::test($pagina)->assertTableColumnVisible('orden')->instance()->getTable()->getColumn('orden');
+            $this->assertTrue($columna->isToggleable());
+            $this->assertTrue($columna->isToggledHidden());
+        }
+    }
 }

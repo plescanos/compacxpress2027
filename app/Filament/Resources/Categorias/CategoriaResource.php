@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Categorias;
 use App\Filament\Forms\Ubicacion;
 use App\Filament\Resources\Categorias\Pages\ManageCategorias;
 use App\Models\Categoria;
+use App\Models\User;
 use App\Support\Catalogo;
 use BackedEnum;
 use Closure;
@@ -66,7 +67,11 @@ class CategoriaResource extends Resource
     {
         return $table
             ->columns([
-                TextColumn::make('orden')->label('Orden')->sortable(),
+                TextColumn::make('orden')
+                    ->label('Orden')
+                    ->sortable()
+                    ->toggleable(isToggledHiddenByDefault: true)
+                    ->visible(fn (): bool => User::veAvisosDeIt()),
                 TextColumn::make('nombre')->label('Nombre')->searchable()->sortable(),
                 ColorColumn::make('color')
                     ->label('Color')

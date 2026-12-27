@@ -87,7 +87,11 @@ class PresentacionResource extends Resource
     {
         return $table
             ->columns([
-                TextColumn::make('orden')->label('Orden')->sortable(),
+                TextColumn::make('orden')
+                    ->label('Orden')
+                    ->sortable()
+                    ->toggleable(isToggledHiddenByDefault: true)
+                    ->visible(fn (): bool => User::veAvisosDeIt()),
                 TextColumn::make('nombre')->label('Nombre')->searchable()->sortable(),
                 TextColumn::make('contenido')
                     ->label('Volumen para el flete')
