@@ -176,6 +176,11 @@ class Sku extends Model
         return $this->belongsToMany(Etiqueta::class, 'etiqueta_sku', 'sku_id', 'etiqueta', 'id', 'slug')->orderBy('nombre');
     }
 
+    public function listasPrecios(): BelongsToMany
+    {
+        return $this->belongsToMany(ListaPrecio::class, 'lista_precio_sku')->withTimestamps();
+    }
+
     /**
      * Deja solo estas etiquetas o, con $conservar, las suma a las que tiene. Crea las que falten.
      *
