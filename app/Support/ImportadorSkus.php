@@ -80,7 +80,7 @@ final class ImportadorSkus
     /** @var array<int|string, array<string, mixed>> fila => código y nombre que trae el archivo y, si se entendió, lo demás de resumen() */
     public array $leidas = [];
 
-    /** Filas con cambios en el Excel de repetidos; null si no se subió. */
+    /** Filas con cambios en el Excel de observaciones; null si no se subió. */
     public ?int $corregidasEnExcel = null;
 
     /** @var array<string, array<int, array{0: string, 1: array<string, mixed>}>>|null nombre => código y datos de Diferencial de cada SKU que lo tiene, por id */
@@ -245,7 +245,7 @@ final class ImportadorSkus
     }
 
     /**
-     * Un código nuevo escrito en el Excel de repetidos no puede ser el de otro SKU guardado: lo reemplazaría.
+     * Un código nuevo escrito en el Excel de observaciones no puede ser el de otro SKU guardado: lo reemplazaría.
      *
      * @param  array<string, mixed>  $diferencial
      */
@@ -297,15 +297,19 @@ final class ImportadorSkus
         ];
     }
 
-    /** @return array{sku_id: ?int, codigo: ?string, nombre: ?string, presentacion: ?string, volumen: ?float, marca: ?string, caracteristicas: string, diferencial: array<string, mixed>} */
+    /** @return array{sku_id: ?int, codigo: ?string, nombre: ?string, categoria: ?string, presentacion: ?string, volumen: ?float, pvp: ?float, iva: string, estado: string, marca: ?string, caracteristicas: string, diferencial: array<string, mixed>} */
     public static function resumen(Sku $sku): array
     {
         return [
             'sku_id' => $sku->id,
             'codigo' => $sku->codigo,
             'nombre' => $sku->nombre,
+            'categoria' => Catalogo::nombre('categoria', $sku->categoria),
             'presentacion' => Catalogo::nombre('presentacion', $sku->presentacion),
             'volumen' => $sku->peso(),
+            'pvp' => $sku->precioConIva(),
+            'iva' => $sku->iva->value,
+            'estado' => $sku->estado->value,
             'marca' => $sku->marca,
             'caracteristicas' => Caracteristicas::texto($sku->caracteristicas),
             'diferencial' => Diferencial::deSku($sku),
@@ -384,7 +388,8 @@ final class ImportadorSkus
             $cambia = $sku->etiquetar([$subcategoria], conservar: true) || $cambia;
         }
 
-        if ($sku->datosPresentacion?->volumen_por_revisar) {
+        // Un volumen escrito en el Excel de observaciones ya fue revisado.
+        if ($sku->datosPresentacion?->volumen_por_revisar && ! isset($this->correcciones[$numero]['desde_excel'], $this->correcciones[$numero]['peso_kg'])) {
             $volumen = $sku->peso() === null ? 'sin volumen' : 'en '.(float) $sku->peso();
             $this->volumenesPorRevisar[] = [$numero, $sku->codigo, "\"{$sku->datosPresentacion->nombre}\" tenía 1 en la tabla antigua, pero trae más. Quedó {$volumen}."];
         }
@@ -494,7 +499,7 @@ final class ImportadorSkus
         return Caracteristicas::normalizar(Caracteristicas::desdeTexto($texto), $this->caracteristicasConocidas);
     }
 
-    /** @param  int  $corregido  SKU guardado al que se le cambia el código desde el Excel de repetidos; 0 si no aplica */
+    /** @param  int  $corregido  SKU guardado al que se le cambia el código desde el Excel de observaciones; 0 si no aplica */
     private function buscar(string $codigo, ?int $idAntiguo, int $corregido = 0): Sku
     {
         $porId = $idAntiguo === null ? null : Sku::query()->where('legacy_id', $idAntiguo)->first();

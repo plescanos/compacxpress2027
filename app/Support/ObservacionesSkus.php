@@ -14,37 +14,45 @@ use OpenSpout\Writer\XLSX\Writer;
 use RuntimeException;
 
 /**
- * Excel con los códigos y nombres repetidos de una carga, para corregirlos fuera del sistema.
+ * Excel con todo lo que hay que revisar de una carga: códigos y nombres repetidos, filas con error y observaciones.
  *
  * Se vuelve a subir junto con los mismos archivos: cada corrección se aplica a su fila del archivo de productos,
  * así que cambiar un código no crea otro SKU ni reemplaza a uno distinto.
  */
-final class SkusRepetidos
+final class ObservacionesSkus
 {
     /** Nombre con el que CargaSkus reconoce este Excel, y la columna que lo distingue. */
-    public const TABLA = 'repetidos';
+    public const TABLA = 'observaciones';
 
     public const COLUMNA = 'fila_del_archivo';
 
     /** Lo que se muestra, sin cambiarlo. */
-    private const ACTUALES = ['Fila del archivo', 'Qué se repite', 'Igual a', 'Código', 'Nombre', 'Presentación', 'Volumen', 'Marca', 'Características'];
+    private const ACTUALES = ['Fila del archivo', 'Qué revisar', 'Observación', 'Igual a', 'Código', 'Nombre', 'Categoría', 'Presentación', 'Volumen', 'PVP con IVA', 'IVA', 'Estado', 'Marca', 'Características'];
 
     /** Lo que llena la persona => dato que reemplaza en la fila. */
     private const NUEVAS = [
         'Código nuevo' => 'codigo',
         'Nombre nuevo' => 'nombre',
+        'Categoría nueva' => 'categoria',
         'Presentación nueva' => 'presentacion',
         'Volumen nuevo' => 'peso_kg',
+        'PVP nuevo' => 'pvp',
+        'IVA nuevo' => 'iva',
+        'Estado nuevo' => 'estado',
         'Marca nueva' => 'marca',
         'Características nuevas' => 'caracteristicas',
+        'Grupo nuevo' => 'grupo',
+        'Etiquetas nuevas' => 'etiquetas',
+        'Precio por (nuevo)' => 'precio_por',
+        'Contenido nuevo' => 'contenido',
     ];
 
     /**
-     * Guarda en $ruta el Excel de los repetidos.
+     * Guarda en $ruta el Excel.
      *
      * @param  array<string, string>  $archivos  los mismos de CargaSkus::ejecutar()
      * @param  array<int, array<string, string>>  $correcciones  las ya escritas en la revisión: salen llenas en el Excel
-     * @return int filas repetidas; con 0 no se crea el archivo
+     * @return int filas por revisar; con 0 no se crea el archivo
      */
     public static function descargar(string $ruta, array $archivos, array $correcciones = []): int
     {
@@ -59,11 +67,12 @@ final class SkusRepetidos
         $llenar = (new Style)->setFontBold()->setBackgroundColor('FFF2CC');
         $excel = new Writer;
         $excel->openToFile($ruta);
-        $excel->getCurrentSheet()->setName('Repetidos');
+        $excel->getCurrentSheet()->setName('Observaciones');
         $excel->getCurrentSheet()->setSheetView((new SheetView)->setFreezeRow(2));
         $excel->getCurrentSheet()->setAutoFilter(new AutoFilter(0, 1, count(self::ACTUALES) + count(self::NUEVAS) - 1, count($filas) + 1));
-        $excel->getCurrentSheet()->setColumnWidth(16, 1, 2, 4, 7, 8, 10, 13, 14);
-        $excel->getCurrentSheet()->setColumnWidth(34, 3, 5, 6, 9, 11, 12, 15);
+        $excel->getCurrentSheet()->setColumnWidthForRange(16, 1, count(self::ACTUALES) + count(self::NUEVAS));
+        $excel->getCurrentSheet()->setColumnWidth(34, 2, 4, 6, 14, 16, 22);
+        $excel->getCurrentSheet()->setColumnWidth(60, 3);
         $excel->addRow(new Row([
             ...array_map(fn (string $texto): StringCell => new StringCell($texto, $titulo), self::ACTUALES),
             ...array_map(fn (string $texto): StringCell => new StringCell($texto, $llenar), array_keys(self::NUEVAS)),
@@ -80,9 +89,11 @@ final class SkusRepetidos
             '1. Escriba solo en las columnas amarillas ("nuevo" o "nueva"), y solo lo que cambia. Lo que deje vacío se queda como está.',
             '2. Código repetido: escriba un código nuevo en una de las filas. El código nunca se puede repetir.',
             '3. Nombre repetido: escriba otro nombre o algo que lo distinga, como la presentación, el volumen, la marca o una característica.',
-            '4. Las características se escriben así: Tapa: Con dispensador; Color: Rojo. Reemplazan a las que ya tenía.',
-            '5. No cambie las otras columnas: sirven para saber a qué SKU corresponde cada fila. Las que no tienen número de fila son SKU ya guardados que no están en el archivo; se cambian en su pantalla.',
-            '6. Al terminar, súbalo en "Cargar SKU" junto con los mismos archivos de antes. Todo se actualiza de una vez.',
+            '4. Error: esa fila no se guarda hasta corregir el dato que dice la observación. Las demás observaciones sí se guardan, pero conviene revisarlas.',
+            '5. PVP: con IVA incluido. IVA: general o cero. Estado: activo o inactivo. Precio por: unidad, kilo o litro; si es kilo o litro, el contenido es cuánto trae el envase.',
+            '6. Las características se escriben así: Tapa: Con dispensador; Color: Rojo. Las etiquetas se separan con comas. En los dos casos, lo nuevo reemplaza a lo que ya tenía.',
+            '7. No cambie las otras columnas: sirven para saber a qué SKU corresponde cada fila. Las que no tienen número de fila son SKU ya guardados que no están en el archivo; se cambian en su pantalla.',
+            '8. Al terminar, súbalo en "Cargar SKU" junto con los mismos archivos de antes. Todo se actualiza de una vez.',
         ] as $paso) {
             $excel->addRow(new Row([new StringCell($paso, null)]));
         }
@@ -119,10 +130,10 @@ final class SkusRepetidos
             $codigo = (string) Sku::normalizarCodigo((string) ($fila['codigo'] ?? ''));
 
             if ($numero === 0) {
-                throw new RuntimeException("En el Excel de repetidos, {$codigo} es un SKU ya guardado que no está en su archivo: cámbielo en su pantalla y deje vacías sus columnas amarillas.");
+                throw new RuntimeException("En el Excel de observaciones, {$codigo} es un SKU ya guardado que no está en su archivo: cámbielo en su pantalla y deje vacías sus columnas amarillas.");
             }
             if (isset($cambios[$numero])) {
-                throw new RuntimeException("En el Excel de repetidos, la fila {$numero} está dos veces. Deje solo una.");
+                throw new RuntimeException("En el Excel de observaciones, la fila {$numero} está dos veces. Deje solo una.");
             }
 
             $cambios[$numero] = [$codigo, Catalogo::slug((string) ($fila['nombre'] ?? '')), $nuevos];
@@ -179,7 +190,7 @@ final class SkusRepetidos
         }
 
         if ($cambios !== []) {
-            throw new RuntimeException('La fila '.array_key_first($cambios).' del Excel de repetidos no coincide con su archivo de productos. Suba los mismos archivos con los que lo descargó, y escriba solo en las columnas amarillas.');
+            throw new RuntimeException('La fila '.array_key_first($cambios).' del Excel de observaciones no coincide con su archivo de productos. Suba los mismos archivos con los que lo descargó, y escriba solo en las columnas amarillas.');
         }
 
         return $correcciones;
@@ -192,7 +203,7 @@ final class SkusRepetidos
      */
     private static function buscar(array $archivos, array $correcciones): array
     {
-        // Una fila con el código repetido no llega a comparar su nombre: con uno provisional se ven los dos problemas a la vez.
+        // Una fila con el código repetido no llega a comparar su nombre: con uno provisional se ven todos sus problemas a la vez.
         $primera = CargaSkus::ejecutar($archivos, prueba: true);
         $provisionales = [];
 
@@ -200,7 +211,8 @@ final class SkusRepetidos
             $provisionales[$numero] = ['codigo' => "FILA-REPETIDA-{$numero}"];
         }
 
-        $leidas = ($provisionales === [] ? $primera : CargaSkus::ejecutar($archivos, prueba: true, correcciones: $provisionales))->leidas;
+        $completa = $provisionales === [] ? $primera : CargaSkus::ejecutar($archivos, prueba: true, correcciones: $provisionales);
+        $leidas = $completa->leidas;
         $guardados = Sku::query()->with('datosPresentacion')->whereNotIn('id', array_filter(array_column($leidas, 'sku_id')))->get();
         $otros = [];
 
@@ -212,6 +224,8 @@ final class SkusRepetidos
 
         // Un código guardado con otro nombre: la fila del archivo reemplazaría a ese SKU.
         $cambiados = array_column($primera->cambiosDeNombre, null, 0);
+        $errores = self::errores($primera, $completa);
+        $avisos = self::avisos($completa);
         $filas = [];
 
         foreach ($leidas + $otros as $clave => $dato) {
@@ -223,7 +237,13 @@ final class SkusRepetidos
                 $textos[] = "{$cambiados[$clave][1]}, ya guardado como \"{$cambiados[$clave][2]}\"";
             }
 
-            $motivos = array_filter(['Código' => isset($codigos[$clave]), 'Nombre' => isset($nombres[$clave])]);
+            $motivos = array_keys(array_filter([
+                'Código repetido' => isset($codigos[$clave]),
+                'Nombre repetido' => isset($nombres[$clave]),
+                // El código repetido ya es un error: solo se agrega si tiene otro.
+                'Error' => count($errores[$clave] ?? []) > (isset($provisionales[$clave], $codigos[$clave]) ? 1 : 0),
+                'Observación' => isset($avisos[$clave]),
+            ]));
 
             if ($motivos === [] && ! isset($correcciones[$clave])) {
                 continue;
@@ -231,18 +251,69 @@ final class SkusRepetidos
 
             $filas[] = [
                 is_int($clave) ? $clave : null,
-                $motivos === [] ? 'Corregido en la revisión' : implode(' y ', array_keys($motivos)),
+                $motivos === [] ? 'Corregido en la revisión' : implode('; ', $motivos),
+                implode(' ', [...$errores[$clave] ?? [], ...$avisos[$clave] ?? []]),
                 implode('; ', $textos),
-                $dato['codigo'], $dato['nombre'], $dato['presentacion'] ?? null, $dato['volumen'] ?? null, $dato['marca'] ?? null, $dato['caracteristicas'] ?? null,
+                $dato['codigo'], $dato['nombre'], $dato['categoria'] ?? null, $dato['presentacion'] ?? null, $dato['volumen'] ?? null, $dato['pvp'] ?? null,
+                $dato['iva'] ?? null, $dato['estado'] ?? null, $dato['marca'] ?? null, $dato['caracteristicas'] ?? null,
                 ...array_map(fn (string $campo): ?string => $correcciones[$clave][$campo] ?? null, array_values(self::NUEVAS)),
             ];
         }
 
-        // Primero los códigos y luego los nombres, con los iguales juntos.
-        usort($filas, fn (array $a, array $b): int => [! str_starts_with($a[1], 'Código'), str_starts_with($a[1], 'Código') ? $a[3] : Catalogo::slug($a[4]), $a[0] ?? PHP_INT_MAX]
-            <=> [! str_starts_with($b[1], 'Código'), str_starts_with($b[1], 'Código') ? $b[3] : Catalogo::slug($b[4]), $b[0] ?? PHP_INT_MAX]);
+        // Por motivo, y los repetidos junto a su igual.
+        $orden = fn (array $fila): array => match (true) {
+            str_starts_with($fila[1], 'Código') => [0, $fila[4], $fila[0] ?? PHP_INT_MAX],
+            str_starts_with($fila[1], 'Nombre') => [1, Catalogo::slug($fila[5]), $fila[0] ?? PHP_INT_MAX],
+            str_starts_with($fila[1], 'Error') => [2, '', $fila[0]],
+            default => [3, '', $fila[0]],
+        };
+        usort($filas, fn (array $a, array $b): int => $orden($a) <=> $orden($b));
 
         return $filas;
+    }
+
+    /**
+     * Por qué no se guarda cada fila, sin contar los repetidos, que ya dicen a cuál son iguales.
+     *
+     * @return array<int, list<string>>
+     */
+    private static function errores(ImportadorSkus $primera, ImportadorSkus $completa): array
+    {
+        $identicas = array_column($completa->nombresRepetidos, null, 0);
+        $motivos = [];
+
+        foreach ($primera->codigosPorCorregir as [$numero, , $motivo]) {
+            $motivos[$numero][] = $motivo;
+        }
+        foreach ($completa->errores as [$numero, , $motivo]) {
+            if (! isset($identicas[$numero]) && ! in_array($motivo, $motivos[$numero] ?? [], true)) {
+                $motivos[$numero][] = $motivo;
+            }
+        }
+
+        return $motivos;
+    }
+
+    /** @return array<int, list<string>> lo que conviene revisar de las filas que sí se entienden */
+    private static function avisos(ImportadorSkus $completa): array
+    {
+        $avisos = [];
+
+        foreach ([...$completa->avisos, ...$completa->volumenesPorRevisar] as [$numero, , $motivo]) {
+            $avisos[$numero][] = $motivo;
+        }
+        foreach ($completa->leidas as $numero => $dato) {
+            // Sin diferencial, la fila tuvo un error antes de llegar a su precio.
+            if (isset($dato['diferencial'])) {
+                $avisos[$numero] = [
+                    ...$avisos[$numero] ?? [],
+                    ...($dato['pvp'] === null ? ['No tiene precio: no se podrá vender hasta que lo tenga.'] : []),
+                    ...($dato['volumen'] === null ? ['No tiene volumen: no se le podrá calcular el flete.'] : []),
+                ];
+            }
+        }
+
+        return array_filter($avisos);
     }
 
     /**
@@ -311,7 +382,7 @@ final class SkusRepetidos
     {
         return match (true) {
             $valor === null || $valor === '' => new EmptyCell(null, null),
-            is_string($valor) => new StringCell($valor, null),
+            is_string($valor) => new StringCell($valor, (new Style)->setShouldWrapText()),
             default => new NumericCell($valor, null),
         };
     }

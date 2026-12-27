@@ -12,7 +12,7 @@ use App\Support\CargaSkus;
 use App\Support\Diferencial;
 use App\Support\ImportadorSkus;
 use App\Support\LectorTabla;
-use App\Support\SkusRepetidos;
+use App\Support\ObservacionesSkus;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
@@ -123,13 +123,13 @@ class CargarSkus extends Page
                     ->key('revision')
                     ->visible(fn (): bool => $this->resultado !== null)
                     ->headerActions([
-                        Action::make('descargarRepetidos')
-                            ->label('Descargar repetidos en Excel')
-                            ->tooltip('Solo lo ve IT. Trae los códigos y nombres repetidos para corregirlos y volver a subirlos con los mismos archivos.')
+                        Action::make('descargarObservaciones')
+                            ->label('Descargar observaciones en Excel')
+                            ->tooltip('Solo lo ve IT. Trae los repetidos, los errores y las observaciones para corregirlos y volver a subirlos con los mismos archivos.')
                             ->icon(Heroicon::OutlinedArrowDownTray)
                             ->color('gray')
                             ->visible(fn (): bool => User::veAvisosDeIt())
-                            ->action(fn (): ?BinaryFileResponse => $this->descargarRepetidos()),
+                            ->action(fn (): ?BinaryFileResponse => $this->descargarObservaciones()),
                     ])
                     ->schema([
                         Aviso::make(fn (): string => 'Todavía no se guarda nada. '.$this->porCargar())
@@ -275,8 +275,8 @@ class CargarSkus extends Page
 
             if ($importador->corregidasEnExcel !== null) {
                 Notification::make()->info()->title($importador->corregidasEnExcel === 0
-                    ? 'El Excel de repetidos no trae cambios'
-                    : "Se usarán los cambios de {$importador->corregidasEnExcel} filas del Excel de repetidos")->send();
+                    ? 'El Excel de observaciones no trae cambios'
+                    : "Se usarán los cambios de {$importador->corregidasEnExcel} filas del Excel de observaciones")->send();
             }
         }
     }
@@ -346,24 +346,24 @@ class CargarSkus extends Page
 
         $tablas = CargaSkus::reconocer($rutas);
 
-        if (isset($tablas[SkusRepetidos::TABLA]) && ! User::veAvisosDeIt()) {
-            throw new RuntimeException('El Excel de repetidos solo lo puede subir IT.');
+        if (isset($tablas[ObservacionesSkus::TABLA]) && ! User::veAvisosDeIt()) {
+            throw new RuntimeException('El Excel de observaciones solo lo puede subir IT.');
         }
 
         return $tablas;
     }
 
-    private function descargarRepetidos(): ?BinaryFileResponse
+    private function descargarObservaciones(): ?BinaryFileResponse
     {
         set_time_limit(300);
-        $ruta = tempnam(sys_get_temp_dir(), 'repetidos');
+        $ruta = tempnam(sys_get_temp_dir(), 'observaciones');
 
         try {
             // Si ya se subió uno corregido, los nuevos salen del archivo original y con esos cambios puestos.
             $tablas = $this->tablas($this->form->getState()['archivos']);
-            $escritas = isset($tablas[SkusRepetidos::TABLA]) ? SkusRepetidos::correcciones($tablas[SkusRepetidos::TABLA], $tablas[CargaSkus::PRODUCTOS]) : [];
-            unset($tablas[SkusRepetidos::TABLA]);
-            $cantidad = SkusRepetidos::descargar($ruta, $tablas, array_replace_recursive($escritas, $this->correcciones));
+            $escritas = isset($tablas[ObservacionesSkus::TABLA]) ? ObservacionesSkus::correcciones($tablas[ObservacionesSkus::TABLA], $tablas[CargaSkus::PRODUCTOS]) : [];
+            unset($tablas[ObservacionesSkus::TABLA]);
+            $cantidad = ObservacionesSkus::descargar($ruta, $tablas, array_replace_recursive($escritas, $this->correcciones));
         } catch (RuntimeException $error) {
             $this->mostrarError($error);
 
@@ -371,12 +371,17 @@ class CargarSkus extends Page
         }
 
         if ($cantidad === 0) {
-            Notification::make()->success()->title('No hay códigos ni nombres repetidos')->send();
+            Notification::make()->success()->title('No hay nada que revisar')->send();
 
             return null;
         }
 
-        return response()->download($ruta, 'sku-repetidos.xlsx')->deleteFileAfterSend();
+        if (($faltan = array_keys($this->resultado['tablasQueFaltan'] ?? [])) !== []) {
+            Notification::make()->warning()->persistent()->title('Antes de entregar el Excel, suba las tablas que faltan')
+                ->body('Sin '.implode(', ', $faltan).', al Excel le faltan datos que sí están en su extranet antiguo. Súbalas, revise y descárguelo otra vez.')->send();
+        }
+
+        return response()->download($ruta, 'sku-observaciones.xlsx')->deleteFileAfterSend();
     }
 
     private function olvidarRevision(): void

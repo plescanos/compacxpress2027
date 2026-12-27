@@ -57,13 +57,13 @@ final class CargaSkus
             throw new RuntimeException('Falta el archivo de productos, el que tiene una columna sku o codigo.');
         }
 
-        $delExcel = isset($archivos[SkusRepetidos::TABLA]) ? SkusRepetidos::correcciones($archivos[SkusRepetidos::TABLA], $archivos[self::PRODUCTOS]) : null;
+        $delExcel = isset($archivos[ObservacionesSkus::TABLA]) ? ObservacionesSkus::correcciones($archivos[ObservacionesSkus::TABLA], $archivos[self::PRODUCTOS]) : null;
         // Lo escrito después en la revisión manda sobre el Excel.
         $correcciones = array_replace_recursive($delExcel ?? [], $correcciones);
 
         $tablas = array_map(
             fn (string $archivo): Collection => new Collection(iterator_to_array(LectorTabla::leer($archivo), false)),
-            array_diff_key($archivos, [self::PRODUCTOS => true, SkusRepetidos::TABLA => true]),
+            array_diff_key($archivos, [self::PRODUCTOS => true, ObservacionesSkus::TABLA => true]),
         );
         $importador = new ImportadorSkus(array_map(fn (Collection $filas): Collection => $filas->keyBy('id'), $tablas), $carpetaFotos, copiarFotos: ! $prueba, correcciones: $correcciones);
         $importador->corregidasEnExcel = $delExcel === null ? null : count($delExcel);
@@ -118,8 +118,8 @@ final class CargaSkus
     /** @param  list<string>  $columnas */
     private static function tabla(string $nombre, array $columnas): string
     {
-        if (in_array(SkusRepetidos::COLUMNA, $columnas, true)) {
-            return SkusRepetidos::TABLA;
+        if (in_array(ObservacionesSkus::COLUMNA, $columnas, true)) {
+            return ObservacionesSkus::TABLA;
         }
         if (array_intersect(['codigo', 'sku'], $columnas) !== []) {
             return self::PRODUCTOS;
