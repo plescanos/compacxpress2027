@@ -166,7 +166,7 @@ class SkuResourceTest extends TestCase
             ->call('save')
             ->assertHasNoFormErrors();
 
-        $this->assertSame('Corregido', $sku->fresh()->nombre);
+        $this->assertSame('CORREGIDO', $sku->fresh()->nombre);
     }
 
     public function test_weight_is_proposed_from_the_content_until_edited_by_hand(): void
@@ -234,7 +234,7 @@ class SkuResourceTest extends TestCase
 
         $suma->refresh();
         $this->assertSame([46.0, 21.0], [$suma->precioConIva(), $suma->peso()]);
-        $this->assertSame("Para hoteles\nContiene: 1 × Jabón (JB), 2 × Cloro (CL).", $suma->descripcion);
+        $this->assertSame("Para hoteles\nContiene: 1 × JABÓN (JB), 2 × CLORO (CL).", $suma->descripcion);
         $this->assertSame([25.0, 1.0], [$propio->refresh()->precioConIva(), $propio->peso()]);
     }
 
@@ -317,7 +317,7 @@ class SkuResourceTest extends TestCase
             ->call('save')
             ->assertHasNoFormErrors();
 
-        $this->assertSame('Corregido', $sku->fresh()->nombre);
+        $this->assertSame('CORREGIDO', $sku->fresh()->nombre);
     }
 
     public function test_permissions_decide_who_sees_and_who_manages(): void
@@ -394,8 +394,33 @@ class SkuResourceTest extends TestCase
         Livewire::test(ListSkus::class)
             ->assertDontSee('perdida.jpg')
             ->mountAction(TestAction::make('verFoto')->table($conFoto))
-            ->assertMountedActionModalSee(['Jabón', 'JB-1'])
-            ->assertMountedActionModalSeeHtml('alt="Foto de Jabón"');
+            ->assertMountedActionModalSee(['JABÓN', 'JB-1'])
+            ->assertMountedActionModalSeeHtml('alt="Foto de JABÓN"');
         $this->assertNull($sinFoto->urlFoto());
+    }
+
+    public function test_name_and_code_are_uppercase_and_still_found_in_lowercase(): void
+    {
+        Livewire::test(CreateSku::class)
+            ->set('data.nombre', 'Jabón de limón 500 ml')
+            ->assertFormSet(['nombre' => 'JABÓN DE LIMÓN 500 ml'])
+            ->fillForm(['codigo' => 'jb-9', 'categoria' => 'Aseo', 'pvp' => 2, 'descripcion' => 'Para baños', 'presentacion' => '500 ml'])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $sku = Sku::sole();
+        $this->assertSame(['JB-9', 'JABÓN DE LIMÓN 500 ml', 'Para baños', '500 ml'], [$sku->codigo, $sku->nombre, $sku->descripcion, $sku->datosPresentacion->nombre]);
+        Livewire::test(ListSkus::class)->searchTable('jabón limón')->assertCanSeeTableRecords([$sku]);
+        $this->assertCount(1, SkuResource::getGlobalSearchResults('jabón'));
+    }
+
+    public function test_migration_uppercases_only_the_saved_names(): void
+    {
+        $sku = Sku::factory()->create(['descripcion' => 'Con aroma']);
+        Sku::query()->whereKey($sku->id)->toBase()->update(['nombre' => 'Champú 250 ml']);
+
+        (require database_path('migrations/2026_12_27_223000_uppercase_sku_names.php'))->up();
+
+        $this->assertSame(['CHAMPÚ 250 ml', 'Con aroma'], [$sku->refresh()->nombre, $sku->descripcion]);
     }
 }

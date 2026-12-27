@@ -77,7 +77,7 @@ class EnlazarFotosSkusTest extends TestCase
         $this->artisan('skus:enlazar-fotos', ['--nombres' => $tabla])->assertSuccessful();
         unlink($tabla);
 
-        $this->assertSame(['NUEVO-1', 'Corregido', 'a.jpg'], [$corregido->refresh()->codigo, $corregido->nombre, $corregido->foto_archivo]);
+        $this->assertSame(['NUEVO-1', 'CORREGIDO', 'a.jpg'], [$corregido->refresh()->codigo, $corregido->nombre, $corregido->foto_archivo]);
         $this->assertNotNull($corregido->foto);
         $this->assertNull($otro->refresh()->foto_archivo);
         $this->assertSame('b.jpg', $sinId->refresh()->foto_archivo);

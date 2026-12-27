@@ -14,6 +14,7 @@ use App\Models\Etiqueta;
 use App\Models\Sku;
 use App\Support\Catalogo;
 use App\Support\Diferencial;
+use App\Support\Mayusculas;
 use App\Support\PesoSku;
 use BackedEnum;
 use Closure;
@@ -50,12 +51,13 @@ class SkuForm
                             ->required()
                             ->maxLength(255)
                             ->live(onBlur: true)
+                            ->afterStateUpdated(fn (?string $state, Set $set): mixed => $set('nombre', Mayusculas::texto($state)))
                             ->rule(fn (Get $get, ?Sku $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get, $record): void {
                                 if (($error = self::nombreSinDiferencial($get, $record)) !== null) {
                                     $fail($error);
                                 }
                             })
-                            ->helperText('Puede repetirse solo si algo distingue al SKU: '.Diferencial::LISTA.'.')
+                            ->helperText('Se guarda en mayúsculas, menos las unidades (ml, gr, kg). Puede repetirse solo si algo distingue al SKU: '.Diferencial::LISTA.'.')
                             ->columnSpanFull(),
                         Aviso::make('Nombre repetido')
                             ->key('avisoNombreRepetido')

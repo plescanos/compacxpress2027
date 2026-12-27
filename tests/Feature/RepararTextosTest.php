@@ -62,7 +62,7 @@ class RepararTextosTest extends TestCase
         $igual = Sku::factory()->create(['nombre' => 'NiÃ±o']);
 
         $pagina = Livewire::test(RepararTextos::class)
-            ->assertSee(['Lavavajillas limón', 'JabÃN', 'escríbalo usted'])
+            ->assertSee(['LAVAVAJILLAS LIMÓN', 'JabÃN', 'escríbalo usted'])
             ->callAction('dejarTexto', arguments: $this->clave('NiÃ±o'))
             ->assertSee('Se deja como está');
         $this->assertSame('Lavavajillas limÃ³n', $sku->refresh()->nombre);
@@ -72,13 +72,13 @@ class RepararTextosTest extends TestCase
             ->callAction(TestAction::make('reparar')->schemaComponent('botones', 'content'));
 
         $sku->refresh();
-        $this->assertSame(['Lavavajillas limón', 'Líquido', 'Química', 'economica'], [$sku->nombre, $sku->descripcion, $sku->marca, $sku->categoria]);
+        $this->assertSame(['LAVAVAJILLAS LIMÓN', 'Líquido', 'Química', 'economica'], [$sku->nombre, $sku->descripcion, $sku->marca, $sku->categoria]);
         $this->assertSame(['cajon', 'Cajón'], [$sku->presentacion, $sku->datosPresentacion->nombre]);
         $this->assertSame([['nombre' => 'Diseño', 'valor' => 'limón']], $sku->caracteristicas);
         // La dañada y la correcta quedan en una sola.
         $this->assertSame(['Promoción'], $sku->etiquetas->pluck('nombre')->all());
         $this->assertSame(['Promoción'], $otro->refresh()->etiquetas->pluck('nombre')->all());
-        $this->assertSame(['Jabón', 'NiÃ±o'], [$otro->nombre, $igual->refresh()->nombre]);
+        $this->assertSame(['JABÓN', 'NiÃ±o'], [$otro->nombre, $igual->refresh()->nombre]);
     }
 
     public function test_merges_a_damaged_category_into_the_right_one(): void
@@ -99,7 +99,7 @@ class RepararTextosTest extends TestCase
         Sku::factory()->create([...$datos, 'codigo' => 'A-1', 'nombre' => 'Jabón limón']);
         $danado = Sku::factory()->create([...$datos, 'codigo' => 'A-2', 'nombre' => 'Jabón limÃ³n']);
 
-        $this->assertSame([['A-2', 'Jabón limón', 'A-1']], ReparacionSkus::aplicar()->choques);
+        $this->assertSame([['A-2', 'JABÓN LIMÓN', 'A-1']], ReparacionSkus::aplicar()->choques);
         $this->assertSame('Jabón limÃ³n', $danado->refresh()->nombre);
     }
 
@@ -120,7 +120,7 @@ class RepararTextosTest extends TestCase
         $csv = "codigo,nombre,descripcion\nA-1,limÃ³n,JABÃN\nA-2,NiÃ±o,\nA-3,Correcto ñ,\n";
 
         $this->revisar($csv)
-            ->assertSee(['¿Reparamos estos textos? (3)', 'limón', 'Niño'])
+            ->assertSee(['¿Reparamos estos textos? (3)', 'LIMÓN', 'NIÑO'])
             ->assertDontSee('Códigos que ya existen con otro nombre')
             ->callAction('dejarTexto', arguments: $this->clave('NiÃ±o'))
             ->callAction('escribirTexto', ['reparado' => 'JABÓN'], $this->clave('JABÃN'))
@@ -128,7 +128,7 @@ class RepararTextosTest extends TestCase
             ->call('cargar')
             ->assertHasNoFormErrors();
 
-        $this->assertSame(['limón', 'JABÓN'], [$guardado->refresh()->nombre, $guardado->descripcion]);
+        $this->assertSame(['LIMÓN', 'JABÓN'], [$guardado->refresh()->nombre, $guardado->descripcion]);
         $this->assertSame('NiÃ±o', Sku::where('codigo', 'A-2')->sole()->nombre);
 
         // El mismo archivo dañado ya no cambia nada.
@@ -141,7 +141,7 @@ class RepararTextosTest extends TestCase
 
         $this->revisar("codigo,nombre,descripcion\nA-1,Jab?n,l?quido\n")->call('cargar');
 
-        $this->assertSame(['Jabón', 'l?quido'], [$sku->refresh()->nombre, $sku->descripcion]);
+        $this->assertSame(['JABÓN', 'l?quido'], [$sku->refresh()->nombre, $sku->descripcion]);
     }
 
     public function test_the_observations_excel_still_matches_a_damaged_file(): void
@@ -156,6 +156,6 @@ class RepararTextosTest extends TestCase
         unlink($productos);
         unlink($excel);
 
-        $this->assertSame(['A-1' => 'limón', 'A-2' => 'jabón'], Sku::orderBy('codigo')->pluck('nombre', 'codigo')->all());
+        $this->assertSame(['A-1' => 'LIMÓN', 'A-2' => 'JABÓN'], Sku::orderBy('codigo')->pluck('nombre', 'codigo')->all());
     }
 }

@@ -100,7 +100,7 @@ class CargarSkusTest extends TestCase
         $this->artisan('skus:cargar', ['archivo' => $archivo])->assertSuccessful();
 
         $sku = Sku::sole();
-        $this->assertSame(['Cloro', 'Compac', 5.0, 4.0], [$sku->nombre, $sku->marca, $sku->precioConIva(), $sku->peso()]);
+        $this->assertSame(['CLORO', 'Compac', 5.0, 4.0], [$sku->nombre, $sku->marca, $sku->precioConIva(), $sku->peso()]);
     }
 
     public function test_tags_column_replaces_the_tags_and_a_blank_cell_keeps_them(): void
@@ -178,8 +178,8 @@ class CargarSkusTest extends TestCase
         $this->artisan('skus:cargar', ['archivo' => "{$this->carpeta}/windows.csv"])->assertSuccessful();
 
         $champu = Sku::where('codigo', 'A-1')->sole();
-        $this->assertSame(['Champú', 7.125, 1.0], [$champu->nombre, $champu->precioConIva(), $champu->peso()]);
-        $this->assertSame('Jabón', Sku::where('codigo', 'A-2')->sole()->nombre);
+        $this->assertSame(['CHAMPÚ', 7.125, 1.0], [$champu->nombre, $champu->precioConIva(), $champu->peso()]);
+        $this->assertSame('JABÓN', Sku::where('codigo', 'A-2')->sole()->nombre);
     }
 
     public function test_a_file_it_cannot_read_fails_with_a_reason(): void

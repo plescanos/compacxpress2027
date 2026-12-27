@@ -81,7 +81,7 @@ class CargarSkusPageTest extends TestCase
             ->assertSee('Códigos que ya existen con otro nombre (1)')
             ->assertSee('El código está repetido: ya salió en la fila 4.');
 
-        $this->assertSame([[2, 'A-1', 'Cloro', 'Alcohol']], $pagina->get('resultado')['cambiosDeNombre']['filas']);
+        $this->assertSame([[2, 'A-1', 'CLORO', 'ALCOHOL']], $pagina->get('resultado')['cambiosDeNombre']['filas']);
         $this->assertSame(1, $pagina->get('resultado')['totales']['codigos_repetidos']);
 
         // Se corrigen en la revisión, con el código propuesto o con otro, y se cargan sin volver a subir el archivo.
@@ -92,7 +92,7 @@ class CargarSkusPageTest extends TestCase
             ->assertDontSee('Códigos que ya existen con otro nombre')
             ->call('cargar');
 
-        $this->assertSame(['A-1' => 'Cloro', 'A-2' => 'JABON', 'A-3' => 'Cera', 'A-4' => 'Otra cera', 'AL-1' => 'Alcohol'], Sku::orderBy('codigo')->pluck('nombre', 'codigo')->all());
+        $this->assertSame(['A-1' => 'CLORO', 'A-2' => 'JABON', 'A-3' => 'CERA', 'A-4' => 'OTRA CERA', 'AL-1' => 'ALCOHOL'], Sku::orderBy('codigo')->pluck('nombre', 'codigo')->all());
     }
 
     public function test_identical_skus_are_not_saved_until_something_tells_them_apart(): void
@@ -105,7 +105,7 @@ class CargarSkusPageTest extends TestCase
             ->assertSee('Nombres repetidos sin diferencial (2)')
             ->assertSeeHtml(SkuResource::getUrl('edit', ['record' => $cloro->id]));
 
-        $this->assertSame([[3, 'B-1', 'CLORO', 'A-1'], [6, 'B-4', 'Cera', 'B-3']], $pagina->get('resultado')['nombresRepetidos']['filas']);
+        $this->assertSame([[3, 'B-1', 'CLORO', 'A-1'], [6, 'B-4', 'CERA', 'B-3']], $pagina->get('resultado')['nombresRepetidos']['filas']);
 
         $pagina->callAction('agregarDiferencial', [], ['fila' => 3])->assertSee('Nombres repetidos sin diferencial (2)')
             ->callAction('agregarDiferencial', ['presentacion' => '20kg_sellado'], ['fila' => 3])
@@ -124,7 +124,7 @@ class CargarSkusPageTest extends TestCase
             ->fillForm(['archivos' => [$this->csv('a.csv', $filas)]])
             ->call('revisar');
 
-        $this->assertSame([[4, 'A-3', 'Jabón', 'A-1']], $pagina->get('resultado')['nombresRepetidos']['filas']);
+        $this->assertSame([[4, 'A-3', 'JABÓN', 'A-1']], $pagina->get('resultado')['nombresRepetidos']['filas']);
         $this->assertStringContainsString('No se entiende la característica "Tapa"', $pagina->get('resultado')['errores']['filas'][0][2]);
 
         $pagina->callAction(TestAction::make('agregarDiferencial')->arguments(['fila' => 4]), ['caracteristicas' => [['nombre' => 'Tapa', 'valor' => 'Con dispensador']]]);
@@ -277,7 +277,7 @@ class CargarSkusPageTest extends TestCase
         $pagina->call('cargar');
 
         // El guardado cambia de código, no se duplica, y el que lo repetía queda con el anterior.
-        $esperado = ['A-1' => 'Cloro', 'A-10' => 'Cloro', 'B-1' => 'Cera', 'B-2' => 'CERA', 'C-1' => 'Único', 'Z-9' => 'Ajeno'];
+        $esperado = ['A-1' => 'CLORO', 'A-10' => 'CLORO', 'B-1' => 'CERA', 'B-2' => 'CERA', 'C-1' => 'ÚNICO', 'Z-9' => 'AJENO'];
         $this->assertSame($esperado, Sku::orderBy('codigo')->pluck('nombre', 'codigo')->all());
         $this->assertSame(['A-10', 5.0], [$cloro->fresh()->codigo, $cloro->fresh()->precioConIva()]);
         $this->assertEquals($ajeno->getAttributes()['pvp'], $ajeno->fresh()->pvp);
@@ -320,7 +320,7 @@ class CargarSkusPageTest extends TestCase
         $this->assertSame([11.5, 11.5, 'activo', 'Pisos', 20.0], [$cera->precioConIva(), $cera->precioSinIva(), $cera->estado->value, $cera->grupo, $cera->peso()]);
         $this->assertSame(['hotel', 'promocion'], $cera->etiquetas->pluck('slug')->all());
         $this->assertSame([40.0, 1.0], [Sku::where('codigo', 'A-5')->sole()->precioConIva(), Sku::where('codigo', 'A-1')->sole()->peso()]);
-        $this->assertSame('Gel', Sku::where('codigo', 'A-4')->sole()->nombre);
+        $this->assertSame('GEL', Sku::where('codigo', 'A-4')->sole()->nombre);
     }
 
     public function test_an_excel_correction_never_replaces_another_sku(): void

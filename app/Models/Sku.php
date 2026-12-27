@@ -7,6 +7,7 @@ use App\Enums\PrecioPor;
 use App\Enums\TarifaIva;
 use App\Support\Caracteristicas;
 use App\Support\Catalogo;
+use App\Support\Mayusculas;
 use App\Support\PesoSku;
 use Database\Factories\SkuFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -102,6 +103,11 @@ class Sku extends Model
     protected function codigo(): Attribute
     {
         return Attribute::set(fn (?string $value): ?string => self::normalizarCodigo($value));
+    }
+
+    protected function nombre(): Attribute
+    {
+        return Attribute::set(fn (?string $value): ?string => Mayusculas::texto($value));
     }
 
     /** Mayúsculas y sin espacios de más: "ab-10 " y "AB-10" son el mismo código. */

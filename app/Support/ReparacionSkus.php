@@ -34,7 +34,7 @@ final class ReparacionSkus
         foreach (Sku::query()->orderBy('codigo')->get(['id', 'codigo', ...array_keys(self::COLUMNAS), 'caracteristicas']) as $sku) {
             foreach (self::COLUMNAS as $columna => $titulo) {
                 if (filled($sku->{$columna})) {
-                    $textos->texto($sku->{$columna}, "{$sku->codigo}, {$titulo}");
+                    $textos->texto($sku->{$columna}, "{$sku->codigo}, {$titulo}", $columna === 'nombre');
                 }
             }
             foreach ($sku->caracteristicas ?? [] as $par) {
@@ -133,7 +133,7 @@ final class ReparacionSkus
                 $sku->caracteristicas = array_map(fn (array $par): array => array_map($this->reparar(...), $par), $sku->caracteristicas);
             }
 
-            $nombre = Str::squish($this->reparar($sku->nombre));
+            $nombre = Mayusculas::texto(Str::squish($this->reparar($sku->nombre)));
 
             if ($nombre !== $sku->nombre) {
                 $slug = Catalogo::slug($nombre);

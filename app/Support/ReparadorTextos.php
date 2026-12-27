@@ -31,9 +31,10 @@ final class ReparadorTextos
     private ?array $decididos = null;
 
     /** Texto como debe quedar. Lo dañado se anota junto con dónde estaba. */
-    public function texto(string $texto, string $donde): string
+    public function texto(string $texto, string $donde, bool $esNombreDeSku = false): string
     {
         [$reparado, $estado] = $this->evaluar($texto);
+        $reparado = $esNombreDeSku ? Mayusculas::texto($reparado) : $reparado;
 
         if ($estado !== null) {
             $clave = ReparacionTexto::clave($texto);
@@ -59,7 +60,7 @@ final class ReparadorTextos
     {
         foreach ($columnas as $columna) {
             if (is_string($fila[$columna] ?? null)) {
-                $fila[$columna] = $this->texto(trim($fila[$columna]), $donde);
+                $fila[$columna] = $this->texto(trim($fila[$columna]), $donde, in_array($columna, ['nombre', 'nombre_sku'], true));
             }
         }
 

@@ -9,6 +9,7 @@ use App\Models\Presentacion;
 use App\Models\Sku;
 use App\Models\User;
 use App\Support\Catalogo;
+use App\Support\Mayusculas;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
@@ -59,7 +60,7 @@ class SkusTable
                 TextColumn::make('nombre')
                     ->label('Nombre')
                     ->description(fn (Sku $record): ?string => $record->datosPresentacion?->nombre)
-                    ->searchable(['nombre'])
+                    ->searchable(query: Mayusculas::buscar('nombre'))
                     ->sortable()
                     ->wrap(),
                 TextColumn::make('datosCategoria.nombre')

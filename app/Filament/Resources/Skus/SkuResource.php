@@ -18,6 +18,8 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 class SkuResource extends Resource
 {
@@ -51,6 +53,14 @@ class SkuResource extends Resource
     }
 
     /** @return list<string> */
+    /** También en mayúsculas, como está el nombre: SQLite no reconoce "ó" y "Ó" como la misma letra. */
+    public static function getGlobalSearchResults(string $search): Collection
+    {
+        return parent::getGlobalSearchResults($search)->toBase()
+            ->merge(parent::getGlobalSearchResults(Str::upper($search)))
+            ->unique('url');
+    }
+
     public static function getGloballySearchableAttributes(): array
     {
         return ['codigo', 'nombre', 'etiquetas.nombre'];
