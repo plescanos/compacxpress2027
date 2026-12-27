@@ -368,4 +368,19 @@ class SkuResourceTest extends TestCase
             ->assertHasNoFormErrors();
         $this->assertNull($rojo->fresh()->caracteristicas);
     }
+
+    public function test_only_it_sees_the_file_name_of_a_missing_photo(): void
+    {
+        Storage::fake(Sku::DISCO_FOTOS)->put('skus/esta.jpg', 'x');
+        Sku::factory()->create(['foto' => 'skus/esta.jpg', 'foto_archivo' => 'ya cargada.jpg']);
+        Sku::factory()->create(['foto_archivo' => 'jabon galon.jpg']);
+        Sku::factory()->create(['foto' => 'skus/perdida.jpg']);
+
+        Livewire::test(ListSkus::class)->assertDontSee(['jabon galon.jpg', 'ya cargada.jpg']);
+
+        $this->actingAs(User::factory()->empresa()->create()->assignRole('it'));
+        Livewire::test(ListSkus::class)
+            ->assertSee(['jabon galon.jpg', 'perdida.jpg', 'skus/esta.jpg'])
+            ->assertDontSee('ya cargada.jpg');
+    }
 }

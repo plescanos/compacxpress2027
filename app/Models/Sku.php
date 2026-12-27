@@ -36,11 +36,12 @@ use Illuminate\Support\Str;
  * @property TarifaIva $iva
  * @property ?string $peso_kg
  * @property ?string $foto
+ * @property ?string $foto_archivo nombre del archivo que trajo la carga
  * @property ?list<array{nombre: string, valor: string}> $caracteristicas
  */
 #[Fillable([
     'codigo', 'nombre', 'descripcion', 'estado', 'categoria', 'presentacion', 'marca', 'grupo', 'caracteristicas',
-    'pvp', 'precio_por', 'contenido', 'iva', 'peso_kg', 'foto', 'legacy_id',
+    'pvp', 'precio_por', 'contenido', 'iva', 'peso_kg', 'foto', 'foto_archivo', 'legacy_id',
 ])]
 class Sku extends Model
 {
@@ -252,5 +253,15 @@ class Sku extends Model
     public function peso(): ?float
     {
         return PesoSku::volumen($this->peso_kg === null ? null : (float) $this->peso_kg);
+    }
+
+    /** Nombre del archivo de foto que le corresponde, si la foto no está en el disco. */
+    public function fotoFaltante(): ?string
+    {
+        if (filled($this->foto) && Storage::disk(self::DISCO_FOTOS)->exists($this->foto)) {
+            return null;
+        }
+
+        return $this->foto_archivo ?? (filled($this->foto) ? basename($this->foto) : null);
     }
 }

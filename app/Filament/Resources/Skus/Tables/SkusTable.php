@@ -30,6 +30,9 @@ class SkusTable
                     ->label('Foto')
                     ->disk(Sku::DISCO_FOTOS)
                     ->checkFileExistence(false)
+                    ->state(fn (Sku $record): ?string => User::veAvisosDeIt() && $record->fotoFaltante() !== null ? null : $record->foto)
+                    ->placeholder(fn (Sku $record): ?string => User::veAvisosDeIt() ? $record->fotoFaltante() : null)
+                    ->extraAttributes(['style' => 'width: max-content; max-width: 10rem; white-space: normal; overflow-wrap: anywhere'])
                     ->square()
                     ->imageSize(40),
                 TextColumn::make('codigo')

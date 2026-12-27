@@ -55,7 +55,7 @@ Un SKU es lo que se vende, sea un solo producto o varios juntos: no hay tipos, y
 - El IVA se guarda como `general` o `cero`. El porcentaje general está en `config/skus.php` (`IVA_GENERAL` en `.env`).
 - Categorías y presentaciones tienen tabla, porque llevan orden, color o contenido, y se editan en `/admin/categorias` y `/admin/presentaciones`. El SKU guarda su slug (`cuidado_corporal`), que no cambia aunque se les cambie el nombre, y solo se borran si ningún SKU las usa. Su `orden` es el de los filtros y el de la lista de SKU (`Sku::ordenados()`). Marca y grupo son texto. El formulario sugiere las que hay y permite agregar otras.
 - Un SKU puede tener varias etiquetas (`Sku::etiquetas()`, `Sku::conEtiqueta('promocion')`) para buscar y filtrar. Se crean al escribirlas y se sugieren mientras algún SKU las use.
-- Las fotos se guardan en `storage/app/public/skus`. Una sola vez por instalación: `php artisan storage:link`.
+- Las fotos se guardan en `storage/app/public/skus`. Una sola vez por instalación: `php artisan storage:link`. La carga guarda además el nombre del archivo (`img_file`) en `foto_archivo`; mientras falte la foto, la lista de SKU se lo muestra a IT.
 
 ### Cargar SKU en bloque
 

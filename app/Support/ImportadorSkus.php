@@ -480,6 +480,7 @@ final class ImportadorSkus
             'contenido' => $contenido,
             'iva' => $iva,
             'peso_kg' => $this->peso($numero, $codigo, $fila),
+            'foto_archivo' => $dato('foto') === null ? null : basename($dato('foto')),
         ], fn (mixed $valor): bool => $valor !== null)];
     }
 

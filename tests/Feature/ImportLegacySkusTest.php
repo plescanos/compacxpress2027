@@ -117,6 +117,9 @@ class ImportLegacySkusTest extends TestCase
         $foto = UploadedFile::fake()->image('x.jpg');
         File::copy($foto->getPathname(), "{$carpeta}/foto uno.jpg");
 
+        $this->artisan('legacy:importar-skus')->assertSuccessful();
+        $this->assertSame('foto uno.jpg', Sku::where('legacy_id', 1)->sole()->fotoFaltante());
+
         $this->artisan('legacy:importar-skus', ['--fotos' => $carpeta])->assertSuccessful();
         $this->artisan('legacy:importar-skus', ['--fotos' => $carpeta])->assertSuccessful();
         File::deleteDirectory($carpeta);
@@ -125,6 +128,7 @@ class ImportLegacySkusTest extends TestCase
         $this->assertSame(3, Sku::count());
         $this->assertSame("skus/importado-{$sku->id}.jpg", $sku->foto);
         Storage::disk(Sku::DISCO_FOTOS)->assertExists($sku->foto);
+        $this->assertNull($sku->fotoFaltante());
     }
 
     public function test_dry_run_saves_nothing(): void
