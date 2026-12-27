@@ -231,6 +231,29 @@ class SkuResourceTest extends TestCase
         $this->assertSame([$sku->id], Sku::conEtiqueta('Promoción')->pluck('id')->all());
     }
 
+    public function test_list_follows_the_order_of_categories_and_presentations(): void
+    {
+        $galon = Sku::factory()->create(['nombre' => 'A', 'categoria' => 'Cocina', 'presentacion' => '1 Galón']);
+        $sinNada = Sku::factory()->create(['nombre' => 'A', 'categoria' => null]);
+        $medioLitro = Sku::factory()->create(['nombre' => 'Z', 'categoria' => 'Cocina', 'presentacion' => '500 ml']);
+        $alcohol = Sku::factory()->create(['nombre' => 'Z', 'categoria' => 'Alcohol']);
+
+        Livewire::test(ListSkus::class)->assertCanSeeTableRecords([$alcohol, $medioLitro, $galon, $sinNada], inOrder: true);
+    }
+
+    public function test_imported_sku_without_price_can_be_edited_with_a_warning(): void
+    {
+        $sku = Sku::factory()->create(['precio_base' => null]);
+
+        Livewire::test(EditSku::class, ['record' => $sku->getRouteKey()])
+            ->assertSee('Falta el precio')
+            ->fillForm(['nombre' => 'Corregido'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('Corregido', $sku->fresh()->nombre);
+    }
+
     public function test_permissions_decide_who_sees_and_who_manages(): void
     {
         $sku = Sku::factory()->create();

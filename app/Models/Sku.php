@@ -35,7 +35,7 @@ use Illuminate\Support\Str;
  */
 #[Fillable([
     'codigo', 'nombre', 'descripcion', 'estado', 'categoria', 'presentacion', 'marca', 'grupo',
-    'precio_base', 'precio_por', 'contenido', 'iva', 'pvp_base', 'peso_kg', 'foto', 'legacy_id',
+    'precio_base', 'precio_por', 'contenido', 'iva', 'peso_kg', 'foto', 'legacy_id',
 ])]
 class Sku extends Model
 {
@@ -61,7 +61,6 @@ class Sku extends Model
             'iva' => TarifaIva::class,
             'precio_base' => 'decimal:3',
             'contenido' => 'decimal:3',
-            'pvp_base' => 'decimal:3',
             'peso_kg' => 'decimal:3',
         ];
     }
@@ -141,6 +140,17 @@ class Sku extends Model
     public function scopeActivos(Builder $query): Builder
     {
         return $query->where('estado', EstadoSku::Activo);
+    }
+
+    /** Como en un catálogo: por el orden de su categoría, luego el de su presentación y luego por nombre. */
+    public function scopeOrdenados(Builder $query, string $direccion = 'asc'): Builder
+    {
+        return $query
+            ->orderByRaw('categoria is null')
+            ->orderBy(Categoria::query()->select('orden')->whereColumn('slug', 'skus.categoria'), $direccion)
+            ->orderByRaw('presentacion is null')
+            ->orderBy(Presentacion::query()->select('orden')->whereColumn('slug', 'skus.presentacion'))
+            ->orderBy('nombre');
     }
 
     /** Precio de una unidad del SKU, sin IVA. Null si falta un dato para calcularlo. */

@@ -47,7 +47,7 @@ class CargarSkusPageTest extends TestCase
 
         $pagina = Livewire::test(CargarSkus::class)
             ->fillForm(['archivos' => [
-                $this->csv('productos (1).csv', "sku,nombre_sku,marca_id,precio_unit_base\nA-1,Cloro,1,5\nA-2,Jabón,1,3\nA-3,Malo,1,doce\n"),
+                $this->csv('productos (1).csv', "sku,nombre_sku,marca_id,precio_base\nA-1,Cloro,1,5\nA-2,Jabón,1,3\nA-3,Malo,1,doce\n"),
                 $this->csv('marca.csv', "id,marca\n1,Compac\n"),
             ]])
             ->call('revisar')
@@ -97,7 +97,7 @@ class CargarSkusPageTest extends TestCase
     public function test_missing_tables_are_reported_once(): void
     {
         Livewire::test(CargarSkus::class)
-            ->fillForm(['archivos' => [$this->csv('productos.csv', "sku,nombre_sku,marca_id,precio_unit_base\nA-1,Cloro,1,5\nA-2,Jabón,1,3\n")]])
+            ->fillForm(['archivos' => [$this->csv('productos.csv', "sku,nombre_sku,marca_id,precio_base\nA-1,Cloro,1,5\nA-2,Jabón,1,3\n")]])
             ->call('revisar')
             ->assertSee('Faltan tablas del extranet antiguo')
             ->assertSee('la necesitan 2 SKU');

@@ -164,7 +164,8 @@ class SkuForm
                             ->step(0.001)
                             ->minValue(0)
                             ->maxValue(self::PRECIO_MAXIMO)
-                            ->required()
+                            // Los importados pueden no traerlo: al editar se avisa, sin impedir corregir otro dato.
+                            ->required(fn (string $operation): bool => $operation === 'create')
                             ->live(debounce: 500),
                         Select::make('iva')
                             ->label('IVA')
@@ -184,14 +185,10 @@ class SkuForm
                             ->required(fn (string $operation): bool => $operation === 'create')
                             ->live(debounce: 500)
                             ->helperText('En kilos. De aquí sale el flete. Se propone solo con 1 litro = 1 kilo; puede cambiarlo.'),
-                        TextInput::make('pvp_base')
-                            ->label('PVP base (opcional)')
-                            ->numeric()
-                            ->prefix('$')
-                            ->step(0.001)
-                            ->minValue(0)
-                            ->maxValue(self::PRECIO_MAXIMO)
-                            ->helperText('Precio sugerido al consumidor final. No es lo que paga su cliente.'),
+                        Aviso::make('Falta el precio')
+                            ->key('avisoPrecio')
+                            ->description('Este SKU no se podrá vender hasta que tenga un precio base. Escríbalo arriba, sin IVA.')
+                            ->visible(fn (Get $get, string $operation): bool => $operation === 'edit' && blank($get('precio_base'))),
                         Aviso::make('Falta el peso')
                             ->key('avisoPeso')
                             ->description(fn (Get $get): string => 'Sin el peso, el sistema no podrá sumar el flete. '.(($peso = self::pesoPropuesto($get)) === null

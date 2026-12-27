@@ -65,10 +65,10 @@ class ImportLegacySkusTest extends TestCase
 
         $base = ['categoria_id' => 5, 'subcategoria_id' => 6, 'marca_id' => 1, 'status_producto_id' => 1, 'grupo_sku_id' => 6, 'peso_id' => 12];
         foreach ([
-            [...$base, 'id' => 1, 'sku' => 'a-1', 'nombre_sku' => 'Desengrasante', 'precio_unit_base' => 7.125, 'img_file' => 'foto uno.jpg'],
+            [...$base, 'id' => 1, 'sku' => 'a-1', 'nombre_sku' => 'Desengrasante', 'precio_unit_base' => 9, 'pvp_sku_base' => 7.125, 'mod_pvp' => 1.3, 'img_file' => 'foto uno.jpg'],
             [...$base, 'id' => 2, 'sku' => 'A-1', 'nombre_sku' => 'Repetido', 'status_producto_id' => 2, 'iva_prod' => 0],
-            [...$base, 'id' => 3, 'sku' => 'JB-1', 'nombre_sku' => 'Jabón', 'categoria_id' => 8, 'subcategoria_id' => 8, 'precio_unit_base' => 1.5, 'peso_id' => null],
-            [...$base, 'id' => 4, 'sku' => 'AL-1', 'nombre_sku' => 'Alcohol gel', 'categoria_id' => 8, 'subcategoria_id' => 8],
+            [...$base, 'id' => 3, 'sku' => 'JB-1', 'nombre_sku' => 'Jabón', 'categoria_id' => 8, 'subcategoria_id' => 8, 'precio_unit_base' => 1.5, 'pvp_sku_base' => 30, 'peso_id' => null],
+            [...$base, 'id' => 4, 'sku' => 'AL-1', 'nombre_sku' => 'Alcohol gel', 'pvp_sku_base' => 0, 'categoria_id' => 8, 'subcategoria_id' => 8],
             [...$base, 'id' => 5, 'nombre_sku' => 'Sin código'],
         ] as $fila) {
             $legacy->table('productos')->insert($fila);
@@ -97,15 +97,16 @@ class ImportLegacySkusTest extends TestCase
         $this->assertSame([1, 3, 4], Sku::orderBy('legacy_id')->pluck('legacy_id')->all());
     }
 
-    public function test_bulk_products_keep_their_price_per_kilo_or_litre(): void
+    public function test_price_comes_from_pvp_sku_base_for_the_whole_container(): void
     {
+        $this->artisan('legacy:importar-skus')->assertSuccessful();
+        Sku::where('legacy_id', 3)->sole()->update(['precio_base' => 1.5, 'precio_por' => PrecioPor::Kilo, 'contenido' => 20]);
+
         $this->artisan('legacy:importar-skus')->assertSuccessful();
 
         $jabon = Sku::where('legacy_id', 3)->sole();
-        $this->assertSame(PrecioPor::Kilo, $jabon->precio_por);
-        $this->assertSame(30.0, $jabon->precio());
-        $this->assertSame(20.0, $jabon->peso());
-        $this->assertSame(PrecioPor::Litro, Sku::where('legacy_id', 4)->sole()->precio_por);
+        $this->assertSame([PrecioPor::Unidad, 30.0, 20.0], [$jabon->precio_por, $jabon->precio(), $jabon->peso()]);
+        $this->assertNull(Sku::where('legacy_id', 4)->sole()->precio());
     }
 
     public function test_copies_photos_and_can_be_repeated(): void

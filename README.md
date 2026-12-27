@@ -52,7 +52,7 @@ Un SKU es lo que se vende, sea un solo producto o varios juntos: no hay tipos, y
 - El precio y el peso se leen con `Sku::precio()`, `precioConIva()` y `peso()`, no de las columnas: si el precio es por kilo o litro, se multiplica por el contenido del envase.
 - El peso va en kilos. `App\Support\PesoSku` lo propone desde el contenido o la presentación con la regla de la fábrica (1 litro = 1 kilo, 1 galón = 3.785 kg), igual para todos los líquidos. Un peso ya escrito o importado no se cambia.
 - El IVA se guarda como `general` o `cero`. El porcentaje general está en `config/skus.php` (`IVA_GENERAL` en `.env`).
-- Categorías y presentaciones tienen tabla, porque llevan orden, color o contenido, y se editan en `/admin/categorias` y `/admin/presentaciones`. El SKU guarda su slug (`cuidado_corporal`), que no cambia aunque se les cambie el nombre, y solo se borran si ningún SKU las usa. Marca y grupo son texto. El formulario sugiere las que hay y permite agregar otras.
+- Categorías y presentaciones tienen tabla, porque llevan orden, color o contenido, y se editan en `/admin/categorias` y `/admin/presentaciones`. El SKU guarda su slug (`cuidado_corporal`), que no cambia aunque se les cambie el nombre, y solo se borran si ningún SKU las usa. Su `orden` es el de los filtros y el de la lista de SKU (`Sku::ordenados()`). Marca y grupo son texto. El formulario sugiere las que hay y permite agregar otras.
 - Un SKU puede tener varias etiquetas (`Sku::etiquetas()`, `Sku::conEtiqueta('promocion')`) para buscar y filtrar. Se crean al escribirlas y se sugieren mientras algún SKU las use.
 - Las fotos se guardan en `storage/app/public/skus`. Una sola vez por instalación: `php artisan storage:link`.
 
@@ -69,7 +69,8 @@ php artisan skus:cargar ~/Downloads/productos --fotos=/ruta/images/pc/productos
 - Acepta las columnas de la tabla `productos` o nombres sencillos: `codigo`, `nombre`, `descripcion`, `categoria`, `presentacion`, `marca`, `grupo`, `estado`, `precio_base`, `precio_por`, `contenido`, `iva`, `peso_kg`, `foto`, `etiquetas` (varias, separadas por coma).
 - Repetirla actualiza por id antiguo o por código, sin duplicar. Una columna ausente o una celda vacía no cambia el SKU.
 - Las filas con error (sin código, código repetido, precio no válido) se listan y no se guardan; las demás sí.
-- Las subcategorías que no son un tamaño (Promoción, Microlimpia, Envases) pasan a ser etiquetas.
+- En la tabla antigua, el precio base sale de `pvp_sku_base`, por envase completo. `precio_unit_base`, `factor_precio` y `mod_pvp` eran del cálculo antiguo y se ignoran. Un SKU sin precio, o con `pvp_sku_base` en 0, se guarda sin precio y la carga dice cuántos son.
+- Las subcategorías que no son una presentación (`subcategorias_sin_tamano` en `config/legacy.php`: Promoción, Envases, Varios...) pasan a ser etiquetas.
 - Para leer directo de la base antigua (un volcado SQL cargado en la conexión `legacy`): `php artisan legacy:importar-skus [--dry-run] [--fotos=...]`, con las mismas reglas.
 
 ## Instalación local

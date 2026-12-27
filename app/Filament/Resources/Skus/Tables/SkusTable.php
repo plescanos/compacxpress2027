@@ -45,7 +45,7 @@ class SkusTable
                     ->color(fn (Sku $record): string|array => $record->datosCategoria?->color === null ? 'gray' : Color::hex("#{$record->datosCategoria->color}"))
                     ->placeholder('—')
                     ->searchable()
-                    ->sortable(),
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => $query->ordenados($direction)),
                 TextColumn::make('etiquetas.nombre')
                     ->label('Etiquetas')
                     ->badge()
@@ -63,7 +63,7 @@ class SkusTable
                     ->label('Precio sin IVA')
                     ->state(fn (Sku $record): ?string => self::dinero($record->precio()))
                     ->description(fn (Sku $record): ?string => ($total = self::total($record->precioConIva())) === null ? null : "{$total} con IVA")
-                    ->placeholder('Falta un dato')
+                    ->placeholder('Sin precio')
                     ->alignEnd(),
                 TextColumn::make('peso')
                     ->label('Peso')
@@ -76,7 +76,7 @@ class SkusTable
                     ->label('Estado')
                     ->badge(),
             ])
-            ->defaultSort('nombre')
+            ->defaultSort(fn (Builder $query): Builder => $query->ordenados())
             ->filters([
                 SelectFilter::make('estado')
                     ->label('Estado')
@@ -97,6 +97,9 @@ class SkusTable
                     ->query(fn (Builder $query, array $data): Builder => blank($data['values'] ?? null)
                         ? $query
                         : $query->whereHas('etiquetas', fn (Builder $etiquetas): Builder => $etiquetas->whereIn('slug', $data['values']))),
+                Filter::make('sin_precio')
+                    ->label('Solo los que no tienen precio')
+                    ->query(fn (Builder $query): Builder => $query->whereNull('precio_base')),
                 Filter::make('sin_peso')
                     ->label('Solo los que no tienen peso')
                     ->query(fn (Builder $query): Builder => $query->whereNull('peso_kg')),

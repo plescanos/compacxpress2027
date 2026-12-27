@@ -20,6 +20,8 @@ use Illuminate\Support\Str;
  * - Acepta las columnas de la tabla `productos` (sku, nombre_sku, categoria_id...) o nombres sencillos (codigo, nombre, categoria...).
  * - Empareja por id antiguo y, si no hay, por código: repetir la carga actualiza y no duplica.
  * - Una columna que no viene, o una celda vacía, no cambia lo que el SKU ya tiene.
+ * - En la tabla antigua, el precio base sale de pvp_sku_base, que es por envase completo.
+ * - No usa precio_unit_base, factor_precio ni mod_pvp: eran del cálculo antiguo. Si vienen, se ignoran.
  * - Una fila con error no se guarda; las demás sí.
  */
 final class ImportadorSkus
@@ -35,18 +37,18 @@ final class ImportadorSkus
         'marca' => ['marca'],
         'grupo' => ['grupo', 'nombre_grupo'],
         'estado' => ['estado', 'status'],
-        'precio_base' => ['precio_base', 'precio_unit_base'],
+        'precio_base' => ['precio_base'],
         'precio_por' => ['precio_por'],
         'contenido' => ['contenido'],
         'iva' => ['iva', 'iva_prod'],
-        'pvp_base' => ['pvp_base', 'pvp_sku_base'],
+        'precio_antiguo' => ['pvp_sku_base'],
         'peso_kg' => ['peso_kg', 'peso'],
         'etiquetas' => ['etiquetas', 'etiqueta'],
         'foto' => ['foto', 'img_file'],
     ];
 
-    /** @var array{nuevos: int, actualizados: int, sin_cambios: int, con_error: int, peso_calculado: int, sin_peso: int, fotos_copiadas: int} */
-    public array $totales = ['nuevos' => 0, 'actualizados' => 0, 'sin_cambios' => 0, 'con_error' => 0, 'peso_calculado' => 0, 'sin_peso' => 0, 'fotos_copiadas' => 0];
+    /** @var array{nuevos: int, actualizados: int, sin_cambios: int, con_error: int, sin_precio: int, peso_calculado: int, sin_peso: int, fotos_copiadas: int} */
+    public array $totales = ['nuevos' => 0, 'actualizados' => 0, 'sin_cambios' => 0, 'con_error' => 0, 'sin_precio' => 0, 'peso_calculado' => 0, 'sin_peso' => 0, 'fotos_copiadas' => 0];
 
     /** @var list<array{0: int|string, 1: string, 2: string}> fila, código y motivo de las que no se guardaron */
     public array $errores = [];
@@ -91,8 +93,8 @@ final class ImportadorSkus
         foreach ($presentaciones as $fila) {
             $contenido = self::contenidoAntiguo($fila);
 
-            // Las que no son un tamaño pasan a etiquetas de cada SKU.
-            if ($contenido !== null) {
+            // Las que no son un tamaño ni están registradas ("Saco" sí lo está) pasan a etiquetas de cada SKU.
+            if ($contenido !== null || Presentacion::query()->where('legacy_id', $fila['id'] ?? 0)->exists()) {
                 self::guardarCatalogo(Presentacion::class, $fila, $fila['subcategoria'] ?? null, ['orden' => $fila['orden_id'] ?? null, 'contenido' => $contenido]);
             }
         }
@@ -169,6 +171,10 @@ final class ImportadorSkus
             $this->totales[$sku->peso_kg === null ? 'sin_peso' : 'peso_calculado']++;
         }
 
+        if ($sku->precio() === null) {
+            $this->totales['sin_precio']++;
+        }
+
         $cambia = $sku->isDirty();
         $sku->save();
 
@@ -216,12 +222,11 @@ final class ImportadorSkus
         $sku = $this->buscar($codigo, $idAntiguo);
         $nombre = $dato('nombre') === null ? null : Str::squish($dato('nombre'));
         $precio = $this->numero($fila, 'precio_base', 'precio');
+        // En la tabla antigua, un 0 es un precio que nunca se llenó.
+        $precioAntiguo = $precio === null ? ($this->numero($fila, 'precio_antiguo', 'pvp_sku_base') ?: null) : null;
 
         if (! $sku->exists && $nombre === null) {
             throw new FilaInvalida('No tiene nombre.');
-        }
-        if (! $sku->exists && $precio === null) {
-            throw new FilaInvalida('No tiene precio base.');
         }
         if (mb_strlen((string) $nombre) > 255) {
             throw new FilaInvalida('El nombre tiene más de 255 caracteres.');
@@ -229,7 +234,7 @@ final class ImportadorSkus
 
         $categoria = $this->categoria($numero, $codigo, $fila);
         $presentacion = $this->presentacion($numero, $codigo, $fila);
-        $precioPor = $this->precioPor($fila, $categoria, $nombre ?? $sku->nombre);
+        $precioPor = $this->precioPor($fila) ?? ($precioAntiguo === null ? null : PrecioPor::Unidad);
         $contenido = $this->numero($fila, 'contenido', 'contenido');
 
         $actual = $presentacion ?? $sku->presentacion;
@@ -241,15 +246,9 @@ final class ImportadorSkus
             if ($contenido === null) {
                 throw new FilaInvalida("El precio es por {$precioPor->value}, pero no se sabe cuánto trae el envase: falta el contenido o la presentación.");
             }
-            if ($dato('precio_por') === null && ! str_contains($actual, 'dispensador')) {
-                $this->aviso($numero, $codigo, "Es de dispensador, pero su presentación no: su precio quedó por {$precioPor->value} × {$contenido}. Revíselo.");
-            }
         }
         if (! $sku->exists && $categoria === null) {
             $this->aviso($numero, $codigo, 'Quedó sin categoría.');
-        }
-        if (($factor = $this->limpio($fila['mod_pvp'] ?? null)) !== null && (float) $factor !== 1.0) {
-            $this->aviso($numero, $codigo, "Tenía factor de flete {$factor}: el sistema nuevo usa solo el peso.");
         }
 
         return [$sku, array_filter([
@@ -262,11 +261,10 @@ final class ImportadorSkus
             'marca' => Catalogo::normalizar('marca', $dato('marca') ?? $this->texto($numero, $codigo, $fila, 'marca_id', 'marca', 'marca')),
             'grupo' => Catalogo::normalizar('grupo', $dato('grupo') ?? $this->texto($numero, $codigo, $fila, 'grupo_sku_id', 'grupo_sku', 'nombre_grupo')),
             'estado' => $this->estado($numero, $codigo, $fila),
-            'precio_base' => $precio,
+            'precio_base' => $precio ?? $precioAntiguo,
             'precio_por' => $precioPor,
             'contenido' => $contenido,
             'iva' => $this->iva($numero, $codigo, $fila),
-            'pvp_base' => $this->numero($fila, 'pvp_base', 'PVP'),
             'peso_kg' => $this->peso($numero, $codigo, $fila),
         ], fn (mixed $valor): bool => $valor !== null)];
     }
@@ -483,22 +481,19 @@ final class ImportadorSkus
     }
 
     /**
-     * Los de dispensador (granel) tenían el precio por kilo, o por litro si son alcohol.
+     * Si no se dice, el precio es por unidad.
      *
      * @param  array<string, mixed>  $fila
      */
-    private function precioPor(array $fila, ?string $categoria, ?string $nombre): ?PrecioPor
+    private function precioPor(array $fila): ?PrecioPor
     {
         $texto = $this->dato($fila, 'precio_por');
 
-        if ($texto !== null) {
-            return PrecioPor::tryFrom(Str::lower($texto)) ?? throw new FilaInvalida("precio_por dice \"{$texto}\": debe ser unidad, kilo o litro.");
-        }
-        if ($categoria === null || $categoria !== Categoria::query()->where('legacy_id', config('legacy.categoria_granel_id'))->value('slug')) {
+        if ($texto === null) {
             return null;
         }
 
-        return Str::contains(Str::lower((string) $nombre), 'alcohol') ? PrecioPor::Litro : PrecioPor::Kilo;
+        return PrecioPor::tryFrom(Str::lower($texto)) ?? throw new FilaInvalida("precio_por dice \"{$texto}\": debe ser unidad, kilo o litro.");
     }
 
     private function copiarFoto(int|string $numero, Sku $sku, ?string $nombre): bool

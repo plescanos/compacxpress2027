@@ -7,6 +7,7 @@
         ['actualizados', 'Actualizados', null],
         ['sin_cambios', 'Sin cambios', null],
         ['con_error', 'Con error', 'peligro'],
+        ['sin_precio', 'Sin precio', 'alerta'],
         ['sin_peso', 'Sin peso', 'alerta'],
     ];
     $listas = [
@@ -44,6 +45,10 @@
             </div>
         @endforeach
     </div>
+
+    @if (($totales['sin_precio'] ?? 0) > 0)
+        <p>Los SKU sin precio se guardan, pero no se podrán vender hasta que lo tengan. Puede ponerlo en cada uno o cargar un archivo con las columnas codigo y precio_base.</p>
+    @endif
 
     @if (($totales['sin_peso'] ?? 0) > 0)
         <p>A los SKU sin peso no se les podrá calcular el flete. Después puede encontrarlos en la lista con el filtro "Solo los que no tienen peso".</p>

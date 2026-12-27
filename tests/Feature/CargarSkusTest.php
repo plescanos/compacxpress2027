@@ -47,7 +47,7 @@ class CargarSkusTest extends TestCase
         $this->csv("id,status\n2,Inactivo\n", 'status_producto');
         $this->csv("id,peso_nominal,multiplo\n3,26 kg,26\n", 'peso_sku');
         $this->csv(<<<'CSV'
-            id,sku,nombre_sku,descripcion_sku,categoria_id,subcategoria_id,marca_id,status_producto_id,peso_id,precio_unit_base,iva_prod
+            id,sku,nombre_sku,descripcion_sku,categoria_id,subcategoria_id,marca_id,status_producto_id,peso_id,precio_base,iva_prod
             16,o-ds-01,Abono,"  Con espacios",30,20,1,2,3,12.5,12
             17,C-DC-04,Combo,NULL,5,12,1,1,NULL,3,0
             CSV);
@@ -85,10 +85,10 @@ class CargarSkusTest extends TestCase
             ->expectsOutputToContain('ya salió en la fila 2')
             ->expectsOutputToContain('No tiene código')
             ->expectsOutputToContain('"doce"')
-            ->expectsOutputToContain('No tiene precio base')
             ->assertSuccessful();
 
-        $this->assertSame(2.5, Sku::sole()->precio());
+        $this->assertSame([2.5, null], [Sku::where('codigo', 'A-1')->sole()->precio(), Sku::where('codigo', 'A-5')->sole()->precio()]);
+        $this->assertSame(2, Sku::count());
     }
 
     public function test_repeating_updates_by_code_and_keeps_what_the_file_does_not_bring(): void
@@ -116,7 +116,7 @@ class CargarSkusTest extends TestCase
 
     public function test_an_edited_bulk_content_survives_a_new_load(): void
     {
-        $archivo = $this->csv("codigo,nombre,categoria_id,subcategoria_id,precio_base\nJ-1,Jabón,8,8,1.5\n");
+        $archivo = $this->csv("codigo,nombre,categoria_id,subcategoria_id,precio_base,precio_por\nJ-1,Jabón,8,8,1.5,kilo\n");
         $this->artisan('skus:cargar', ['archivo' => $archivo])->assertSuccessful();
         $this->assertSame([PrecioPor::Kilo, 30.0, 20.0], [Sku::sole()->precio_por, Sku::sole()->precio(), Sku::sole()->peso()]);
 
@@ -124,6 +124,19 @@ class CargarSkusTest extends TestCase
         $this->artisan('skus:cargar', ['archivo' => $archivo])->assertSuccessful();
 
         $this->assertSame(27.0, Sku::sole()->precio());
+    }
+
+    public function test_packs_without_a_size_are_presentations_and_groupings_are_tags(): void
+    {
+        $this->csv("id,subcategoria,orden_id,volumen_total\n21,Merchandising,900,1\n25,Saco,1010,1\n", 'subcategoria_productos');
+        $this->csv("codigo,nombre,subcategoria_id\nA-1,Sal,25\nA-2,Gorra,21\nA-3,Crema,31\n");
+
+        $this->artisan('skus:cargar', ['archivo' => $this->carpeta])->assertSuccessful();
+
+        $sal = Sku::where('codigo', 'A-1')->sole();
+        $this->assertSame(['saco', null, 1010], [$sal->presentacion, $sal->peso(), $sal->datosPresentacion->orden]);
+        $this->assertSame(['merchandising'], Sku::where('codigo', 'A-2')->sole()->etiquetas->pluck('slug')->all());
+        $this->assertSame(0.4, Sku::where('codigo', 'A-3')->sole()->peso());
     }
 
     public function test_reads_excel_and_windows_csv(): void
