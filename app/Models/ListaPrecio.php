@@ -13,7 +13,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 /**
- * Lista de precios de venta al público de un local o ciudad: los SKU que incluye y su flete por kilo.
+ * Lista de precios para el consumidor final (el que compra a los franquiciados) de un local o ciudad: los SKU que
+ * incluye y su flete por kilo. Lo que paga el franquiciado no sale de aquí.
  * El precio no se guarda: sale siempre del PVP y el volumen que el SKU tiene hoy.
  *
  * @property string $nombre

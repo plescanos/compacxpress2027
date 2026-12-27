@@ -14,7 +14,7 @@ class ListListasPrecios extends ListRecords
 
     public function getSubheading(): string
     {
-        return 'Precios de venta al público de cada ciudad o local, con IVA y flete. El PVP y el volumen se cambian en SKU, y la lista se actualiza sola. Las listas no se borran: se desactivan.';
+        return 'Precios para el consumidor final, el que compra a los franquiciados, en cada ciudad o local. No son los precios a los que compra el franquiciado. El PVP y el volumen se cambian en SKU, y la lista se actualiza sola. Las listas no se borran: se desactivan.';
     }
 
     protected function getHeaderActions(): array

@@ -58,7 +58,7 @@ class ListaPrecioResource extends Resource
                 ->description('Sin él no se puede calcular el precio final de la lista. Escríbalo abajo y guarde. Si no se cobra transporte, escriba 0.')
                 ->visible(fn (Get $get, string $operation): bool => $operation === 'edit' && blank($get('flete_por_kilo'))),
             Section::make('Datos de la lista')
-                ->description('Precio final = PVP con IVA + volumen del SKU × flete por kilo.')
+                ->description('Para el consumidor final, el que compra a los franquiciados. Precio final = PVP con IVA + (volumen × flete por kilo). Por ejemplo: $32.00 + (20 × $0.15) = $35.00.')
                 ->columns(2)
                 ->schema([
                     TextInput::make('nombre')

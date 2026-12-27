@@ -20,7 +20,7 @@ class ViewListaPrecio extends ViewRecord
 
     public function getSubheading(): string
     {
-        return 'Precios de venta al público, con IVA y flete, al '.now('America/Guayaquil')->format('d/m/Y').'.';
+        return 'Precios para el consumidor final, con IVA y flete, al '.now('America/Guayaquil')->format('d/m/Y').'.';
     }
 
     public function form(Schema $schema): Schema
