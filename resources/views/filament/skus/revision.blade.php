@@ -20,7 +20,7 @@
         ['errores', $cargado ? 'Estas filas no se guardaron' : 'Estas filas no se guardarán', 'Corríjalas en su archivo y vuelva a subirlo. Las demás filas sí se guardan.', ['Fila', 'Código', 'Qué corregir']],
         ['cambiosDeNombre', 'Códigos que ya existen con otro nombre', $cargado ? 'Se actualizó el SKU que ya tenía ese código. Si era otro, corrija su nombre y cargue el nuevo con un código distinto.' : 'Se actualizará el SKU que ya tiene ese código. Si en su archivo es otro SKU, cámbiele el código.', ['Fila', 'Código', 'Nombre actual', 'Nombre en el archivo']],
         ['nombresRepetidos', $cargado ? 'Nombres repetidos sin diferencial: no se guardaron' : 'Nombres repetidos sin diferencial', 'Se llaman igual que otro SKU y nada los distingue. '.($cargado ? 'Corríjalos en su archivo y vuelva a subirlo.' : 'No se guardarán hasta que cambie el nombre o agregue un diferencial: '.Diferencial::LISTA.'. Puede hacerlo aquí mismo.'), ['Fila', 'Código', 'Nombre', 'Igual a']],
-        ['cambiosDePrecio', $cargado ? 'Cambiaron de precio' : 'Cambiarán de precio', 'Precio sin IVA.', ['Fila', 'Código', 'Antes', 'Después']],
+        ['cambiosDePrecio', $cargado ? 'Cambiaron de precio' : 'Cambiarán de precio', 'PVP, con IVA incluido.', ['Fila', 'Código', 'Antes', 'Después']],
         ['avisos', 'Observaciones', 'Estas filas sí se guardan, pero conviene revisarlas.', ['Fila', 'Código', 'Observación']],
         ['volumenesPorRevisar', 'Volumen por revisar', 'Solo lo ve IT. Después puede encontrarlos en la lista de SKU, con el filtro "Volumen por revisar".', ['Fila', 'Código', 'Observación']],
     ];
@@ -61,7 +61,7 @@
     </div>
 
     @if (($totales['sin_precio'] ?? 0) > 0)
-        <p>Los SKU sin precio se guardan, pero no se podrán vender hasta que lo tengan. Puede ponerlo en cada uno o cargar un archivo con las columnas codigo y precio_base.</p>
+        <p>Los SKU sin precio se guardan, pero no se podrán vender hasta que lo tengan. Puede ponerlo en cada uno o cargar un archivo con las columnas codigo y pvp (con IVA incluido).</p>
     @endif
 
     @if (($totales['sin_peso'] ?? 0) > 0)

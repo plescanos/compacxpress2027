@@ -38,7 +38,7 @@ final class CargaSkus
         'caracteristicas' => 'Tapa: Normal; Etiqueta del envase: A color con diseño',
         'etiquetas' => 'Promoción, Envases',
         'estado' => 'activo',
-        'precio_base' => 12.5,
+        'pvp' => 14.38,
         'precio_por' => 'unidad',
         'contenido' => '',
         'iva' => 'general',

@@ -47,7 +47,7 @@ class CargarSkusTest extends TestCase
         $this->csv("id,status\n2,Inactivo\n", 'status_producto');
         $this->csv("id,peso_nominal,multiplo\n3,26 kg,26\n", 'peso_sku');
         $this->csv(<<<'CSV'
-            id,sku,nombre_sku,descripcion_sku,categoria_id,subcategoria_id,marca_id,status_producto_id,peso_id,precio_base,iva_prod
+            id,sku,nombre_sku,descripcion_sku,categoria_id,subcategoria_id,marca_id,status_producto_id,peso_id,pvp,iva_prod
             16,o-ds-01,Abono,"  Con espacios",30,20,1,2,3,12.5,12
             17,C-DC-04,Combo,NULL,5,12,1,1,NULL,3,0
             CSV);
@@ -69,7 +69,7 @@ class CargarSkusTest extends TestCase
 
     public function test_trial_mode_saves_nothing(): void
     {
-        $archivo = $this->csv("codigo,nombre,precio_base,categoria\nA-1,Cloro,2,Piscinas\n");
+        $archivo = $this->csv("codigo,nombre,pvp,categoria\nA-1,Cloro,2,Piscinas\n");
 
         $this->artisan('skus:cargar', ['archivo' => $archivo, '--probar' => true])->expectsOutputToContain('no se guardó nada')->assertSuccessful();
 
@@ -79,7 +79,7 @@ class CargarSkusTest extends TestCase
 
     public function test_rows_with_errors_are_listed_and_the_others_saved(): void
     {
-        $archivo = $this->csv("codigo;nombre;precio_base\nA-1;Cloro;$ 2,50\nA-1;Otro;3\n;Sin código;3\nA-4;Mal precio;doce\nA-5;Sin precio;\n");
+        $archivo = $this->csv("codigo;nombre;pvp\nA-1;Cloro;$ 2,50\nA-1;Otro;3\n;Sin código;3\nA-4;Mal precio;doce\nA-5;Sin precio;\n");
 
         $this->artisan('skus:cargar', ['archivo' => $archivo])
             ->expectsOutputToContain('ya salió en la fila 2')
@@ -87,20 +87,20 @@ class CargarSkusTest extends TestCase
             ->expectsOutputToContain('"doce"')
             ->assertSuccessful();
 
-        $this->assertSame([2.5, null], [Sku::where('codigo', 'A-1')->sole()->precio(), Sku::where('codigo', 'A-5')->sole()->precio()]);
+        $this->assertSame([2.5, null], [Sku::where('codigo', 'A-1')->sole()->precioConIva(), Sku::where('codigo', 'A-5')->sole()->precioConIva()]);
         $this->assertSame(2, Sku::count());
     }
 
     public function test_repeating_updates_by_code_and_keeps_what_the_file_does_not_bring(): void
     {
-        Sku::factory()->create(['codigo' => 'A-1', 'nombre' => 'Cloro', 'marca' => 'Compac', 'precio_base' => 2, 'peso_kg' => 4]);
-        $archivo = $this->csv("codigo,marca,precio_base\na-1,,5\n");
+        Sku::factory()->create(['codigo' => 'A-1', 'nombre' => 'Cloro', 'marca' => 'Compac', 'pvp' => 2, 'peso_kg' => 4]);
+        $archivo = $this->csv("codigo,marca,pvp\na-1,,5\n");
 
         $this->artisan('skus:cargar', ['archivo' => $archivo])->assertSuccessful();
         $this->artisan('skus:cargar', ['archivo' => $archivo])->assertSuccessful();
 
         $sku = Sku::sole();
-        $this->assertSame(['Cloro', 'Compac', 5.0, 4.0], [$sku->nombre, $sku->marca, $sku->precio(), $sku->peso()]);
+        $this->assertSame(['Cloro', 'Compac', 5.0, 4.0], [$sku->nombre, $sku->marca, $sku->precioConIva(), $sku->peso()]);
     }
 
     public function test_tags_column_replaces_the_tags_and_a_blank_cell_keeps_them(): void
@@ -114,16 +114,25 @@ class CargarSkusTest extends TestCase
         $this->assertSame(['envases'], Sku::where('codigo', 'A-2')->sole()->etiquetas->pluck('slug')->all());
     }
 
+    public function test_the_price_includes_vat_and_a_net_price_gets_it_added(): void
+    {
+        $archivo = $this->csv("codigo,nombre,pvp,precio_base,iva\nA-1,Cloro,11.5,,general\nA-2,Cera,,10,general\nA-3,Jabón,,10,cero\n");
+        $this->artisan('skus:cargar', ['archivo' => $archivo])->assertSuccessful();
+
+        $this->assertSame([11.5, 11.5, 10.0], Sku::orderBy('codigo')->get()->map->precioConIva()->all());
+        $this->assertSame([10.0, 10.0, 10.0], Sku::orderBy('codigo')->get()->map->precioSinIva()->all());
+    }
+
     public function test_an_edited_bulk_content_survives_a_new_load(): void
     {
-        $archivo = $this->csv("codigo,nombre,categoria_id,subcategoria_id,precio_base,precio_por\nJ-1,Jabón,8,8,1.5,kilo\n");
+        $archivo = $this->csv("codigo,nombre,categoria_id,subcategoria_id,pvp,precio_por\nJ-1,Jabón,8,8,1.5,kilo\n");
         $this->artisan('skus:cargar', ['archivo' => $archivo])->assertSuccessful();
-        $this->assertSame([PrecioPor::Kilo, 30.0, 20.0], [Sku::sole()->precio_por, Sku::sole()->precio(), Sku::sole()->peso()]);
+        $this->assertSame([PrecioPor::Kilo, 30.0, 20.0], [Sku::sole()->precio_por, Sku::sole()->precioConIva(), Sku::sole()->peso()]);
 
         Sku::sole()->update(['contenido' => 18]);
         $this->artisan('skus:cargar', ['archivo' => $archivo])->assertSuccessful();
 
-        $this->assertSame(27.0, Sku::sole()->precio());
+        $this->assertSame(27.0, Sku::sole()->precioConIva());
     }
 
     public function test_packs_without_a_size_are_presentations_and_groupings_are_tags(): void
@@ -160,16 +169,16 @@ class CargarSkusTest extends TestCase
     {
         $excel = new Writer;
         $excel->openToFile("{$this->carpeta}/lista.xlsx");
-        $excel->addRow(Row::fromValues(['Código', 'Nombre', 'Precio base', 'Presentación']));
+        $excel->addRow(Row::fromValues(['Código', 'Nombre', 'PVP', 'Presentación']));
         $excel->addRow(Row::fromValues(['A-1', 'Champú', 7.125, 'Galón']));
         $excel->close();
-        $this->csv(mb_convert_encoding("codigo;nombre;precio_base\nA-2;Jabón;1\n", 'Windows-1252', 'UTF-8'), 'windows');
+        $this->csv(mb_convert_encoding("codigo;nombre;pvp\nA-2;Jabón;1\n", 'Windows-1252', 'UTF-8'), 'windows');
 
         $this->artisan('skus:cargar', ['archivo' => "{$this->carpeta}/lista.xlsx"])->assertSuccessful();
         $this->artisan('skus:cargar', ['archivo' => "{$this->carpeta}/windows.csv"])->assertSuccessful();
 
         $champu = Sku::where('codigo', 'A-1')->sole();
-        $this->assertSame(['Champú', 7.125, 1.0], [$champu->nombre, $champu->precio(), $champu->peso()]);
+        $this->assertSame(['Champú', 7.125, 1.0], [$champu->nombre, $champu->precioConIva(), $champu->peso()]);
         $this->assertSame('Jabón', Sku::where('codigo', 'A-2')->sole()->nombre);
     }
 

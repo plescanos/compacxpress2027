@@ -44,12 +44,12 @@ class CargarSkusPageTest extends TestCase
 
     public function test_reviews_without_saving_and_then_loads(): void
     {
-        $existente = Sku::factory()->create(['codigo' => 'A-1', 'nombre' => 'Cloro', 'precio_base' => 2]);
+        $existente = Sku::factory()->create(['codigo' => 'A-1', 'nombre' => 'Cloro', 'pvp' => 2]);
         $ajeno = Sku::factory()->create(['codigo' => 'Z-9']);
 
         $pagina = Livewire::test(CargarSkus::class)
             ->fillForm(['archivos' => [
-                $this->csv('productos (1).csv', "sku,nombre_sku,marca_id,precio_base\nA-1,Cloro,1,5\nA-2,Jabón,1,3\nA-3,Malo,1,doce\n"),
+                $this->csv('productos (1).csv', "sku,nombre_sku,marca_id,pvp\nA-1,Cloro,1,5\nA-2,Jabón,1,3\nA-3,Malo,1,doce\n"),
                 $this->csv('marca.csv', "id,marca\n1,Compac\n"),
             ]])
             ->call('revisar')
@@ -59,11 +59,11 @@ class CargarSkusPageTest extends TestCase
             ->assertSee('"doce"')
             ->assertSee('Cargar 2 SKU');
 
-        $this->assertSame([2.0, 2], [$existente->fresh()->precio(), Sku::count()]);
+        $this->assertSame([2.0, 2], [$existente->fresh()->precioConIva(), Sku::count()]);
 
         $pagina->call('cargar')->assertHasNoFormErrors()->assertSee('Ver los SKU')->assertDontSee('Cargar 2 SKU');
 
-        $this->assertSame([5.0, 'Compac'], [$existente->fresh()->precio(), $existente->fresh()->marca]);
+        $this->assertSame([5.0, 'Compac'], [$existente->fresh()->precioConIva(), $existente->fresh()->marca]);
         $this->assertTrue(Sku::where('codigo', 'A-2')->exists());
         $this->assertTrue($ajeno->fresh()->exists);
         $this->assertSame(3, Sku::count());
@@ -161,9 +161,9 @@ class CargarSkusPageTest extends TestCase
     public function test_files_changed_after_the_review_must_be_reviewed_again(): void
     {
         Livewire::test(CargarSkus::class)
-            ->fillForm(['archivos' => [$this->csv('a.csv', "codigo,nombre,precio_base\nA-1,Cloro,2\n")]])
+            ->fillForm(['archivos' => [$this->csv('a.csv', "codigo,nombre,pvp\nA-1,Cloro,2\n")]])
             ->call('revisar')
-            ->fillForm(['archivos' => [$this->csv('b.csv', "codigo,nombre,precio_base\nB-1,Otro,2\n")]])
+            ->fillForm(['archivos' => [$this->csv('b.csv', "codigo,nombre,pvp\nB-1,Otro,2\n")]])
             ->call('cargar')
             ->assertNotified('Revise los archivos antes de cargarlos');
 
@@ -188,7 +188,7 @@ class CargarSkusPageTest extends TestCase
     public function test_missing_tables_are_reported_once(): void
     {
         Livewire::test(CargarSkus::class)
-            ->fillForm(['archivos' => [$this->csv('productos.csv', "sku,nombre_sku,marca_id,precio_base\nA-1,Cloro,1,5\nA-2,Jabón,1,3\n")]])
+            ->fillForm(['archivos' => [$this->csv('productos.csv', "sku,nombre_sku,marca_id,pvp\nA-1,Cloro,1,5\nA-2,Jabón,1,3\n")]])
             ->call('revisar')
             ->assertSee('Faltan tablas del extranet antiguo')
             ->assertSee('la necesitan 2 SKU');

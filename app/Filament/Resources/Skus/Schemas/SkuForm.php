@@ -250,10 +250,11 @@ class SkuForm
                             ->afterStateUpdated(fn (Get $get, Set $set, HasSchemas $livewire) => self::proponerPeso($get, $set, $livewire))
                             ->visible(fn (Get $get): bool => self::esGranel($get))
                             ->helperText('Cuántos kilos o litros trae.'),
-                        TextInput::make('precio_base')
+                        TextInput::make('pvp')
                             ->label(fn (Get $get): string => self::esGranel($get)
-                                ? 'Precio base por '.self::enum(PrecioPor::class, $get('precio_por'))->value.', sin IVA'
-                                : 'Precio base, sin IVA')
+                                ? 'PVP por '.self::enum(PrecioPor::class, $get('precio_por'))->value.', con IVA incluido'
+                                : 'PVP, con IVA incluido')
+                            ->helperText('Escriba el precio final. El sistema separa el IVA solo.')
                             ->numeric()
                             ->prefix('$')
                             ->step(0.001)
@@ -281,8 +282,8 @@ class SkuForm
                             ->helperText('El flete por kilo se multiplica por este número. Se propone solo: de un galón para abajo es 1; si trae más, son sus kilos (1 litro = 1 kilo). Puede cambiarlo.'),
                         Aviso::make('Falta el precio')
                             ->key('avisoPrecio')
-                            ->description('Este SKU no se podrá vender hasta que tenga un precio base. Escríbalo arriba, sin IVA.')
-                            ->visible(fn (Get $get, string $operation): bool => $operation === 'edit' && blank($get('precio_base'))),
+                            ->description('Este SKU no se podrá vender hasta que tenga un PVP. Escríbalo arriba, con el IVA incluido.')
+                            ->visible(fn (Get $get, string $operation): bool => $operation === 'edit' && blank($get('pvp'))),
                         Aviso::make('Falta el volumen')
                             ->key('avisoPeso')
                             ->description(fn (Get $get): string => 'Sin el volumen, el sistema no podrá sumar el flete. '.(($peso = self::pesoPropuesto($get)) === null
@@ -300,7 +301,7 @@ class SkuForm
                             ->key('resumenPrecio')
                             ->info()
                             ->description(fn (Get $get): ?string => self::detalle(self::vistaPrevia($get)))
-                            ->visible(fn (Get $get): bool => self::vistaPrevia($get)->precio() !== null)
+                            ->visible(fn (Get $get): bool => self::vistaPrevia($get)->precioConIva() !== null)
                             ->columnSpanFull(),
                     ]),
             ]);
@@ -356,7 +357,7 @@ class SkuForm
         return new Sku([
             'precio_por' => self::enum(PrecioPor::class, $get('precio_por')) ?? PrecioPor::Unidad,
             'iva' => self::enum(TarifaIva::class, $get('iva')) ?? TarifaIva::General,
-            'precio_base' => $numero('precio_base'),
+            'pvp' => $numero('pvp'),
             'contenido' => $numero('contenido'),
             'peso_kg' => $numero('peso_kg'),
         ]);
@@ -364,7 +365,9 @@ class SkuForm
 
     private static function resumen(Sku $sku): string
     {
-        return 'Precio de venta: '.SkusTable::dinero($sku->precio()).' sin IVA, '.SkusTable::total($sku->precioConIva()).' con IVA';
+        [$conIva, $sinIva] = [$sku->precioConIva(), $sku->precioSinIva()];
+
+        return 'PVP: '.SkusTable::total($conIva).' con IVA = '.SkusTable::total($sinIva).' + '.SkusTable::total(round($conIva, 2) - round($sinIva, 2)).' de IVA';
     }
 
     /** De dónde sale el precio de un SKU a granel. */
@@ -372,7 +375,7 @@ class SkuForm
     {
         return $sku->precio_por === PrecioPor::Unidad
             ? null
-            : SkusTable::dinero((float) $sku->precio_base).' × '.SkusTable::numero((float) $sku->contenido)." {$sku->precio_por->abreviatura()}.";
+            : SkusTable::dinero((float) $sku->pvp).' × '.SkusTable::numero((float) $sku->contenido)." {$sku->precio_por->abreviatura()}.";
     }
 
     private static function codigoRepetido(?string $codigo, ?Sku $record): ?string

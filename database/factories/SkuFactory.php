@@ -20,7 +20,7 @@ class SkuFactory extends Factory
             'codigo' => fake()->unique()->numerify('SKU-####'),
             'nombre' => ucfirst(fake()->words(3, true)),
             'categoria' => 'Limpieza',
-            'precio_base' => 10,
+            'pvp' => 10,
             'peso_kg' => 1,
         ];
     }

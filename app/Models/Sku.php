@@ -24,13 +24,13 @@ use Illuminate\Support\Str;
 /**
  * Lo que se vende, sea un solo producto o varios juntos.
  *
- * El precio y el peso se leen siempre con precio(), precioConIva() y peso(), nunca de las columnas:
+ * El precio y el peso se leen siempre con precioConIva(), precioSinIva() y peso(), nunca de las columnas:
  * si el precio es por kilo o litro, depende del contenido.
  *
  * @property string $codigo
  * @property string $nombre
  * @property EstadoSku $estado
- * @property ?string $precio_base
+ * @property ?string $pvp con IVA incluido
  * @property PrecioPor $precio_por
  * @property ?string $contenido
  * @property TarifaIva $iva
@@ -40,7 +40,7 @@ use Illuminate\Support\Str;
  */
 #[Fillable([
     'codigo', 'nombre', 'descripcion', 'estado', 'categoria', 'presentacion', 'marca', 'grupo', 'caracteristicas',
-    'precio_base', 'precio_por', 'contenido', 'iva', 'peso_kg', 'foto', 'legacy_id',
+    'pvp', 'precio_por', 'contenido', 'iva', 'peso_kg', 'foto', 'legacy_id',
 ])]
 class Sku extends Model
 {
@@ -64,7 +64,7 @@ class Sku extends Model
             'estado' => EstadoSku::class,
             'precio_por' => PrecioPor::class,
             'iva' => TarifaIva::class,
-            'precio_base' => 'decimal:3',
+            'pvp' => 'decimal:3',
             'contenido' => 'decimal:3',
             'peso_kg' => 'decimal:3',
             'caracteristicas' => 'json:unicode',
@@ -227,24 +227,25 @@ class Sku extends Model
             ->orderBy('nombre');
     }
 
-    /** Precio de una unidad del SKU, sin IVA. Null si falta un dato para calcularlo. */
-    public function precio(): ?float
+    /** PVP de una unidad del SKU, con IVA incluido. Null si falta un dato para calcularlo. */
+    public function precioConIva(): ?float
     {
-        if ($this->precio_base === null) {
+        if ($this->pvp === null) {
             return null;
         }
         if ($this->precio_por === PrecioPor::Unidad) {
-            return (float) $this->precio_base;
+            return (float) $this->pvp;
         }
 
-        return $this->contenido === null ? null : round((float) $this->precio_base * (float) $this->contenido, 3);
+        return $this->contenido === null ? null : round((float) $this->pvp * (float) $this->contenido, 3);
     }
 
-    public function precioConIva(): ?float
+    /** El mismo precio con el IVA desagregado. */
+    public function precioSinIva(): ?float
     {
-        $precio = $this->precio();
+        $precio = $this->precioConIva();
 
-        return $precio === null ? null : round($precio * (1 + $this->iva->porcentaje() / 100), 3);
+        return $precio === null ? null : round($precio / $this->iva->factor(), 3);
     }
 
     /** Volumen de una unidad del SKU, por el que se multiplica el flete por kilo: 1 hasta un galón. Null si no se conoce. */

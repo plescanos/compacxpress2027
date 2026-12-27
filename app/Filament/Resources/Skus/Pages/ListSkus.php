@@ -15,7 +15,7 @@ class ListSkus extends ListRecords
 
     public function getSubheading(): string
     {
-        return 'Un SKU es lo que se vende, sea un solo producto o varios juntos. El precio que ve aquí es el base, sin transporte ni precios especiales. Los SKU no se borran: se desactivan.';
+        return 'Un SKU es lo que se vende, sea un solo producto o varios juntos. El PVP que ve aquí incluye IVA, sin transporte ni precios especiales. Los SKU no se borran: se desactivan.';
     }
 
     protected function getHeaderActions(): array

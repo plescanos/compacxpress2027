@@ -20,7 +20,8 @@ use Illuminate\Support\Str;
  * - Acepta las columnas de la tabla `productos` (sku, nombre_sku, categoria_id...) o nombres sencillos (codigo, nombre, categoria...).
  * - Empareja por id antiguo y, si no hay, por código: repetir la carga actualiza y no duplica.
  * - Una columna que no viene, o una celda vacía, no cambia lo que el SKU ya tiene.
- * - En la tabla antigua, el precio base sale de pvp_sku_base, que es por envase completo.
+ * - El precio es el PVP, con IVA incluido. En la tabla antigua sale de pvp_sku_base, que es por envase completo.
+ * - Si viene sin IVA (precio_sin_iva, o precio_base de la primera plantilla), se le suma.
  * - No usa precio_unit_base, factor_precio ni mod_pvp: eran del cálculo antiguo. Si vienen, se ignoran.
  * - Una fila con error no se guarda; las demás sí.
  */
@@ -38,7 +39,8 @@ final class ImportadorSkus
         'caracteristicas' => ['caracteristicas', 'caracteristica'],
         'grupo' => ['grupo', 'nombre_grupo'],
         'estado' => ['estado', 'status'],
-        'precio_base' => ['precio_base'],
+        'pvp' => ['pvp', 'precio_con_iva'],
+        'precio_sin_iva' => ['precio_sin_iva', 'precio_base'],
         'precio_por' => ['precio_por'],
         'contenido' => ['contenido'],
         'iva' => ['iva', 'iva_prod'],
@@ -270,7 +272,7 @@ final class ImportadorSkus
         }
 
         $nuevo = ! $sku->exists;
-        $precioAnterior = $sku->precio();
+        $precioAnterior = $sku->precioConIva();
         $nombreAnterior = $sku->nombre;
         $porId = ! $nuevo && isset($datos['legacy_id']) && $sku->legacy_id === $datos['legacy_id'];
         $sku->fill($datos);
@@ -290,7 +292,7 @@ final class ImportadorSkus
             $this->totales[$contador]++;
         }
 
-        if ($sku->precio() === null) {
+        if ($sku->precioConIva() === null) {
             $this->totales['sin_precio']++;
         }
 
@@ -302,8 +304,8 @@ final class ImportadorSkus
             $this->cambiosDeNombre[] = [$numero, $sku->codigo, $nombreAnterior, $sku->nombre];
             $this->existentes[$numero] = $sku->id;
         }
-        if (! $nuevo && $precioAnterior !== null && $sku->precio() !== $precioAnterior) {
-            $this->cambiosDePrecio[] = [$numero, $sku->codigo, $precioAnterior, (float) $sku->precio()];
+        if (! $nuevo && $precioAnterior !== null && $sku->precioConIva() !== $precioAnterior) {
+            $this->cambiosDePrecio[] = [$numero, $sku->codigo, $precioAnterior, (float) $sku->precioConIva()];
         }
 
         if ($etiquetas !== null) {
@@ -352,9 +354,10 @@ final class ImportadorSkus
         $idAntiguo = ctype_digit((string) $dato('id')) ? (int) $dato('id') : null;
         $sku = $this->buscar($codigo, $idAntiguo);
         $nombre = $dato('nombre') === null ? null : Str::squish($dato('nombre'));
-        $precio = $this->numero($fila, 'precio_base', 'precio');
+        $precio = $this->numero($fila, 'pvp', 'pvp');
+        $sinIva = $precio === null ? $this->numero($fila, 'precio_sin_iva', 'precio') : null;
         // En la tabla antigua, un 0 es un precio que nunca se llenó.
-        $precioAntiguo = $precio === null ? ($this->numero($fila, 'precio_antiguo', 'pvp_sku_base') ?: null) : null;
+        $precioAntiguo = $precio === null && $sinIva === null ? ($this->numero($fila, 'precio_antiguo', 'pvp_sku_base') ?: null) : null;
 
         if (! $sku->exists && $nombre === null) {
             throw new FilaInvalida('No tiene nombre.');
@@ -382,6 +385,12 @@ final class ImportadorSkus
             $this->aviso($numero, $codigo, 'Quedó sin categoría.');
         }
 
+        $iva = $this->iva($numero, $codigo, $fila);
+
+        if ($sinIva !== null) {
+            $precio = round($sinIva * ($iva ?? $sku->iva)->factor(), 3);
+        }
+
         return [$sku, array_filter([
             'legacy_id' => $idAntiguo,
             'codigo' => $codigo,
@@ -393,10 +402,10 @@ final class ImportadorSkus
             'caracteristicas' => $this->caracteristicas($dato('caracteristicas')),
             'grupo' => Catalogo::normalizar('grupo', $dato('grupo') ?? $this->texto($numero, $codigo, $fila, 'grupo_sku_id', 'grupo_sku', 'nombre_grupo')),
             'estado' => $this->estado($numero, $codigo, $fila),
-            'precio_base' => $precio ?? $precioAntiguo,
+            'pvp' => $precio ?? $precioAntiguo,
             'precio_por' => $precioPor,
             'contenido' => $contenido,
-            'iva' => $this->iva($numero, $codigo, $fila),
+            'iva' => $iva,
             'peso_kg' => $this->peso($numero, $codigo, $fila),
         ], fn (mixed $valor): bool => $valor !== null)];
     }

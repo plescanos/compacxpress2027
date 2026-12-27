@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\EstadoSku;
 use App\Enums\PrecioPor;
+use App\Enums\TarifaIva;
 use App\Filament\Resources\Skus\Pages\CreateSku;
 use App\Filament\Resources\Skus\Pages\EditSku;
 use App\Filament\Resources\Skus\Pages\ListSkus;
@@ -50,11 +51,11 @@ class SkuResourceTest extends TestCase
                 'codigo' => ' ds-01 ',
                 'categoria' => 'Cocina',
                 'presentacion' => 'Galón',
-                'precio_base' => 12.345,
+                'pvp' => 12.345,
                 'peso_kg' => 4.2,
                 'foto' => UploadedFile::fake()->image('foto.jpg'),
             ])
-            ->assertSee('Precio de venta: $12.345 sin IVA, $14.20 con IVA')
+            ->assertSee('PVP: $12.35 con IVA = $10.74 + $1.61 de IVA')
             ->call('create')
             ->assertHasNoFormErrors()
             ->assertRedirect(SkuResource::getUrl('index'));
@@ -62,7 +63,7 @@ class SkuResourceTest extends TestCase
         $sku = Sku::sole();
         $this->assertSame('DS-01', $sku->codigo);
         $this->assertSame(EstadoSku::Activo, $sku->estado);
-        $this->assertSame('12.345', $sku->precio_base);
+        $this->assertSame('12.345', $sku->pvp);
         Storage::disk(Sku::DISCO_FOTOS)->assertExists($sku->foto);
     }
 
@@ -75,14 +76,14 @@ class SkuResourceTest extends TestCase
                 'categoria' => 'Dispensador',
                 'precio_por' => PrecioPor::Kilo->value,
                 'contenido' => 20,
-                'precio_base' => 1.5,
+                'pvp' => 1.5,
                 'peso_kg' => 21,
             ])
             ->call('create')
             ->assertHasNoFormErrors();
 
-        $this->assertSame(30.0, Sku::sole()->precio());
-        $this->assertSame(34.5, Sku::sole()->precioConIva());
+        $this->assertSame(30.0, Sku::sole()->precioConIva());
+        $this->assertSame(26.087, Sku::sole()->precioSinIva());
     }
 
     public function test_repeated_code_is_reported_while_typing(): void
@@ -114,7 +115,7 @@ class SkuResourceTest extends TestCase
         $sku = Sku::factory()->create(['codigo' => 'AB-1', 'nombre' => 'Jabón líquido', 'presentacion' => '1 Galón', 'marca' => null, 'peso_kg' => 1]);
 
         $pagina = Livewire::test(CreateSku::class)
-            ->fillForm(['nombre' => 'JABON LIQUIDO', 'codigo' => 'AB-2', 'etiquetas' => ['Hotel'], 'categoria' => 'cocina', 'presentacion' => '1_galon', 'precio_base' => 2, 'peso_kg' => 1])
+            ->fillForm(['nombre' => 'JABON LIQUIDO', 'codigo' => 'AB-2', 'etiquetas' => ['Hotel'], 'categoria' => 'cocina', 'presentacion' => '1_galon', 'pvp' => 2, 'peso_kg' => 1])
             ->assertSee('Nombre repetido')
             ->call('create')
             ->assertHasFormErrors(['nombre']);
@@ -137,7 +138,7 @@ class SkuResourceTest extends TestCase
 
         Livewire::test(EditSku::class, ['record' => $sku->getRouteKey()])
             ->assertDontSee('Nombre repetido')
-            ->fillForm(['precio_base' => 9])
+            ->fillForm(['pvp' => 9])
             ->call('save')
             ->assertHasNoFormErrors();
     }
@@ -212,10 +213,12 @@ class SkuResourceTest extends TestCase
 
     public function test_migration_turns_kits_into_skus_with_their_own_price_and_weight(): void
     {
-        $jabon = Sku::factory()->create(['codigo' => 'JB', 'nombre' => 'Jabón', 'precio_base' => 1.5, 'precio_por' => PrecioPor::Kilo, 'contenido' => 20, 'peso_kg' => 20]);
-        $cloro = Sku::factory()->create(['codigo' => 'CL', 'nombre' => 'Cloro', 'precio_base' => 5, 'peso_kg' => 0.5]);
+        $jabon = Sku::factory()->create(['codigo' => 'JB', 'nombre' => 'Jabón', 'pvp' => 1.725, 'precio_por' => PrecioPor::Kilo, 'contenido' => 20, 'peso_kg' => 20]);
+        $cloro = Sku::factory()->create(['codigo' => 'CL', 'nombre' => 'Cloro', 'pvp' => 5.75, 'peso_kg' => 0.5]);
         $suma = Sku::factory()->create(['descripcion' => 'Para hoteles']);
-        $propio = Sku::factory()->create(['precio_base' => 25]);
+        $propio = Sku::factory()->create(['pvp' => 25]);
+        $pvp = require database_path('migrations/2026_12_27_061000_rename_precio_base_to_pvp_on_skus.php');
+        $pvp->down();
         $migracion = require database_path('migrations/2026_12_26_232000_drop_kits_from_skus_table.php');
         $migracion->down();
         DB::table('skus')->where('id', $suma->id)->update(['tipo' => 'kit', 'precio_kit' => 'suma', 'precio_base' => null, 'peso_kg' => null]);
@@ -227,11 +230,27 @@ class SkuResourceTest extends TestCase
         ]);
 
         $migracion->up();
+        $pvp->up();
 
         $suma->refresh();
-        $this->assertSame([40.0, 21.0], [$suma->precio(), $suma->peso()]);
+        $this->assertSame([46.0, 21.0], [$suma->precioConIva(), $suma->peso()]);
         $this->assertSame("Para hoteles\nContiene: 1 × Jabón (JB), 2 × Cloro (CL).", $suma->descripcion);
-        $this->assertSame([25.0, 1.0], [$propio->refresh()->precio(), $propio->peso()]);
+        $this->assertSame([25.0, 1.0], [$propio->refresh()->precioConIva(), $propio->peso()]);
+    }
+
+    public function test_migration_adds_vat_only_to_prices_that_did_not_include_it(): void
+    {
+        $aMano = Sku::factory()->create(['pvp' => 11.5]);
+        $sinIva = Sku::factory()->create(['pvp' => 10, 'iva' => TarifaIva::Cero]);
+        $importado = Sku::factory()->create(['pvp' => 7.125, 'legacy_id' => 5]);
+        $migracion = require database_path('migrations/2026_12_27_061000_rename_precio_base_to_pvp_on_skus.php');
+
+        $migracion->down();
+        $this->assertEquals([10, 10, 7.125], DB::table('skus')->orderBy('id')->pluck('precio_base')->all());
+        $migracion->up();
+
+        $this->assertSame([11.5, 10.0, 7.125], [$aMano->refresh()->precioConIva(), $sinIva->refresh()->precioConIva(), $importado->refresh()->precioConIva()]);
+        $this->assertSame([10.0, 10.0], [$aMano->precioSinIva(), $sinIva->precioSinIva()]);
     }
 
     public function test_replacing_the_photo_deletes_the_old_file(): void
@@ -290,7 +309,7 @@ class SkuResourceTest extends TestCase
 
     public function test_imported_sku_without_price_can_be_edited_with_a_warning(): void
     {
-        $sku = Sku::factory()->create(['precio_base' => null]);
+        $sku = Sku::factory()->create(['pvp' => null]);
 
         Livewire::test(EditSku::class, ['record' => $sku->getRouteKey()])
             ->assertSee('Falta el precio')

@@ -81,7 +81,7 @@ class ImportLegacySkusTest extends TestCase
 
         $sku = Sku::where('legacy_id', 1)->sole();
         $this->assertSame(['A-1', 'cocina', '1_galon', 'Compac', 'General'], [$sku->codigo, $sku->categoria, $sku->presentacion, $sku->marca, $sku->grupo]);
-        $this->assertSame(7.125, $sku->precio());
+        $this->assertSame(7.125, $sku->precioConIva());
         $this->assertSame(4.0, $sku->peso());
         $this->assertSame(EstadoSku::Activo, $sku->estado);
         $this->assertSame(TarifaIva::General, $sku->iva);
@@ -100,13 +100,13 @@ class ImportLegacySkusTest extends TestCase
     public function test_price_comes_from_pvp_sku_base_for_the_whole_container(): void
     {
         $this->artisan('legacy:importar-skus')->assertSuccessful();
-        Sku::where('legacy_id', 3)->sole()->update(['precio_base' => 1.5, 'precio_por' => PrecioPor::Kilo, 'contenido' => 20]);
+        Sku::where('legacy_id', 3)->sole()->update(['pvp' => 1.5, 'precio_por' => PrecioPor::Kilo, 'contenido' => 20]);
 
         $this->artisan('legacy:importar-skus')->assertSuccessful();
 
         $jabon = Sku::where('legacy_id', 3)->sole();
-        $this->assertSame([PrecioPor::Unidad, 30.0, 20.0], [$jabon->precio_por, $jabon->precio(), $jabon->peso()]);
-        $this->assertNull(Sku::where('legacy_id', 4)->sole()->precio());
+        $this->assertSame([PrecioPor::Unidad, 30.0, 20.0], [$jabon->precio_por, $jabon->precioConIva(), $jabon->peso()]);
+        $this->assertNull(Sku::where('legacy_id', 4)->sole()->precioConIva());
     }
 
     public function test_copies_photos_and_can_be_repeated(): void

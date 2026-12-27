@@ -72,9 +72,9 @@ class SkusTable
                     ->searchable()
                     ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('precio')
-                    ->label('Precio sin IVA')
-                    ->state(fn (Sku $record): ?string => self::dinero($record->precio()))
-                    ->description(fn (Sku $record): ?string => ($total = self::total($record->precioConIva())) === null ? null : "{$total} con IVA")
+                    ->label('PVP con IVA')
+                    ->state(fn (Sku $record): ?string => self::total($record->precioConIva()))
+                    ->description(fn (Sku $record): ?string => ($total = self::total($record->precioSinIva())) === null ? null : "{$total} sin IVA")
                     ->placeholder('Sin precio')
                     ->alignEnd(),
                 TextColumn::make('peso')
@@ -118,7 +118,7 @@ class SkusTable
                         : $query->conCaracteristica(fn (string $texto): bool => in_array($texto, $data['values'], true))),
                 Filter::make('sin_precio')
                     ->label('Solo los que no tienen precio')
-                    ->query(fn (Builder $query): Builder => $query->whereNull('precio_base')),
+                    ->query(fn (Builder $query): Builder => $query->whereNull('pvp')),
                 Filter::make('volumen_por_revisar')
                     ->label('Volumen por revisar')
                     ->visible(fn (): bool => User::veAvisosDeIt())
