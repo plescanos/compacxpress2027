@@ -29,6 +29,11 @@ class CatalogoPolicy
         return $user->can('productos.gestionar') && ! $catalogo->skus()->exists();
     }
 
+    public function reorder(User $user): bool
+    {
+        return $user->can('productos.gestionar');
+    }
+
     public function deleteAny(User $user): bool
     {
         return false;

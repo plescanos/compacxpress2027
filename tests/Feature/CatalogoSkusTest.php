@@ -9,6 +9,7 @@ use App\Models\Categoria;
 use App\Models\Presentacion;
 use App\Models\Sku;
 use App\Models\User;
+use App\Support\ImportadorSkus;
 use App\Support\PesoSku;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Actions\CreateAction;
@@ -133,5 +134,67 @@ class CatalogoSkusTest extends TestCase
         $this->assertSame(['economica', 'caja_x_12'], [$sku->fresh()->categoria, $sku->fresh()->presentacion]);
         $this->assertSame('Línea Económica', $sku->fresh()->datosCategoria->nombre);
         $this->assertSame('Caja x 12', $sku->fresh()->datosPresentacion->nombre);
+    }
+
+    /** @return list<string> */
+    private function lista(): array
+    {
+        return Presentacion::ordenadas()->pluck('nombre')->all();
+    }
+
+    public function test_a_new_presentation_is_offered_its_place_by_size_within_its_unit(): void
+    {
+        Presentacion::query()->delete();
+        foreach (['500 gr' => 5, '220 ml' => 7, '250 ml' => 8, '1000 ml' => 8, '400 gr' => 9, 'Saco' => 20] as $nombre => $orden) {
+            Presentacion::create(['nombre' => $nombre, 'orden' => $orden]);
+        }
+        $this->assertSame(['500 gr', '220 ml', '1000 ml', '250 ml', '400 gr', 'Saco'], $this->lista());
+        Presentacion::where('nombre', '1000 ml')->sole()->ubicarDespuesDe(Presentacion::where('nombre', '250 ml')->sole());
+
+        Livewire::test(ManagePresentaciones::class)
+            ->mountAction('create')
+            ->fillForm(['nombre' => '230 ml'])
+            ->assertMountedActionModalSee('¿Quiere ubicarla entre 220 ml y 250 ml?')
+            ->callAction(TestAction::make('aceptarUbicacion')->schemaComponent('avisoUbicacion'))
+            ->assertMountedActionModalDontSee('¿Quiere ubicarla')
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
+        $this->assertSame(['500 gr', '220 ml', '230 ml', '250 ml', '1000 ml', '400 gr', 'Saco'], $this->lista());
+
+        // Elegir otro lugar obliga a decir cuál.
+        Livewire::test(ManagePresentaciones::class)
+            ->mountAction('create')
+            ->fillForm(['nombre' => '240 ml'])
+            ->callAction(TestAction::make('elegirOtraUbicacion')->schemaComponent('avisoUbicacion'))
+            ->callMountedAction()
+            ->assertHasFormErrors(['ubicacion'])
+            ->fillForm(['ubicacion' => Presentacion::where('nombre', 'Saco')->sole()->id])
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
+        $this->assertSame('240 ml', last($this->lista()));
+
+        // Sin responder, o al escribirla en un SKU, queda en su lugar; una sin tamaño, al final.
+        Livewire::test(ManagePresentaciones::class)->callAction('create', ['nombre' => '70 ml'])->assertHasNoFormErrors();
+        Sku::factory()->create(['presentacion' => '450 gr']);
+        Sku::factory()->create(['presentacion' => 'Funda']);
+        $this->assertSame(['500 gr', '70 ml', '220 ml', '230 ml', '250 ml', '1000 ml', '400 gr', '450 gr', 'Saco', '240 ml', 'Funda'], $this->lista());
+    }
+
+    public function test_the_list_can_be_reordered_by_dragging_or_editing_and_loading_does_not_undo_it(): void
+    {
+        Categoria::query()->delete();
+        [$a, $b, $c] = array_map(fn (string $nombre): Categoria => Categoria::create(['nombre' => $nombre, 'orden' => 5, 'legacy_id' => ord($nombre)]), ['A', 'B', 'C']);
+        $lista = fn (): array => Categoria::ordenadas()->pluck('nombre')->all();
+
+        Livewire::test(ManageCategorias::class)->call('reorderTable', [$b->id, $a->id]);
+        $this->assertSame(['B', 'A', 'C'], $lista());
+
+        Livewire::test(ManageCategorias::class)
+            ->callAction(TestAction::make(EditAction::class)->table($c), ['ubicacion' => 0])
+            ->assertHasNoFormErrors();
+        $this->assertSame(['C', 'B', 'A'], $lista());
+
+        ImportadorSkus::cargarCatalogos([['id' => ord('A'), 'categoria' => 'A', 'orden' => 1]], []);
+        $this->assertSame(['C', 'B', 'A'], $lista());
     }
 }

@@ -111,7 +111,7 @@ final class ImportadorSkus
     public function __construct(private array $catalogos = [], private ?string $carpetaFotos = null, private bool $copiarFotos = true, private array $correcciones = []) {}
 
     /**
-     * Categorías y presentaciones de las tablas antiguas: crea las que falten y actualiza orden, color y contenido.
+     * Categorías y presentaciones de las tablas antiguas: crea las que falten y completa las demás, sin cambiar su orden.
      *
      * @param  iterable<array<string, mixed>>  $categorias  filas de categoria_productos
      * @param  iterable<array<string, mixed>>  $presentaciones  filas de subcategoria_productos
@@ -171,9 +171,9 @@ final class ImportadorSkus
             ?? $modelo::query()->where('slug', $slug)->first()
             ?? new $modelo(['nombre' => $nombre]);
 
-        // El slug ya lo usan los SKU, y el volumen pudo confirmarse: solo se toman del archivo al crearla.
+        // El slug ya lo usan los SKU, y el volumen y el orden pudieron cambiarse en la pantalla: solo se toman del archivo al crearla.
         if ($registro->exists) {
-            unset($datos['slug'], $datos['volumen_por_revisar']);
+            unset($datos['slug'], $datos['orden'], $datos['volumen_por_revisar']);
         }
         // Un volumen ya guardado manda: pudo corregirse en la pantalla.
         if ($registro instanceof Presentacion && $registro->contenido !== null) {

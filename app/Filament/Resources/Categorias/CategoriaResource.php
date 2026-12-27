@@ -2,11 +2,13 @@
 
 namespace App\Filament\Resources\Categorias;
 
+use App\Filament\Forms\Ubicacion;
 use App\Filament\Resources\Categorias\Pages\ManageCategorias;
 use App\Models\Categoria;
 use App\Support\Catalogo;
 use BackedEnum;
 use Closure;
+use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\ColorPicker;
@@ -17,6 +19,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\ColorColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class CategoriaResource extends Resource
 {
@@ -50,12 +53,7 @@ class CategoriaResource extends Resource
                     }
                 })
                 ->helperText(fn (?Categoria $record): ?string => $record === null ? null : 'Si lo cambia, se cambia también en los SKU que la usan.'),
-            TextInput::make('orden')
-                ->label('Orden')
-                ->integer()
-                ->minValue(0)
-                ->maxValue(1000000)
-                ->helperText('De menor a mayor en las listas. Vacío: va al final.'),
+            ...Ubicacion::campos(Categoria::class),
             ColorPicker::make('color')
                 ->label('Color')
                 ->regex('/^#?[0-9a-fA-F]{6}$/')
@@ -77,7 +75,12 @@ class CategoriaResource extends Resource
                     ->label('SKU que la usan')
                     ->state(fn (Categoria $record): int => $record->skus()->count()),
             ])
-            ->defaultSort('orden')
+            ->defaultSort(fn (Builder $query): Builder => $query->orderBy('orden')->orderBy('nombre'))
+            ->reorderable('orden')
+            ->beforeReordering(fn () => Categoria::separarOrden())
+            ->reorderRecordsTriggerAction(fn (Action $action, bool $isReordering): Action => $action
+                ->button()
+                ->label($isReordering ? 'Terminar de ordenar' : 'Ordenar arrastrando'))
             ->recordActions([
                 EditAction::make(),
                 DeleteAction::make(),

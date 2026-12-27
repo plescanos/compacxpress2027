@@ -67,6 +67,23 @@ final class PesoSku
     /** Lee un tamaño en un texto: "Galón", "Caneca 20 L", "Caja 12 x 500 ml". */
     public static function desdeTexto(?string $texto): ?float
     {
+        return self::leer($texto)[0] ?? null;
+    }
+
+    /** Unidad en la que está escrito el tamaño: galon, litro, ml, kilo o gramo. */
+    public static function unidad(?string $texto): ?string
+    {
+        return self::leer($texto)[1] ?? null;
+    }
+
+    public static function esLiquido(?string $texto): bool
+    {
+        return in_array(self::unidad($texto), ['galon', 'litro', 'ml'], true);
+    }
+
+    /** @return ?array{0: float, 1: string} kilos y unidad */
+    private static function leer(?string $texto): ?array
+    {
         $texto = str_replace(',', '.', self::limpiar((string) $texto));
         $numero = '(?:(?<entero>\d+)\s+)?(?<arriba>\d+)\/(?<abajo>[1-9]\d*)|(?<decimal>\d+(?:\.\d+)?)|(?<medio>medio|media)';
         $grupos = collect(self::UNIDADES)->map(fn (string $nombres, string $unidad): string => "(?<{$unidad}>{$nombres})")->join('|');
@@ -88,7 +105,7 @@ final class PesoSku
             if (($partes[$unidad] ?? null) !== null) {
                 $total = round($valor * $factor, 3);
 
-                return $total > 0 ? $total : null;
+                return $total > 0 ? [$total, $unidad] : null;
             }
         }
 

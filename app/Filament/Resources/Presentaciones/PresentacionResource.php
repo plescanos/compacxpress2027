@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Presentaciones;
 
+use App\Filament\Forms\Ubicacion;
 use App\Filament\Resources\Presentaciones\Pages\ManagePresentaciones;
 use App\Filament\Resources\Skus\Tables\SkusTable;
 use App\Models\Presentacion;
@@ -10,6 +11,7 @@ use App\Support\Catalogo;
 use App\Support\PesoSku;
 use BackedEnum;
 use Closure;
+use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\TextInput;
@@ -50,6 +52,8 @@ class PresentacionResource extends Resource
                 ->placeholder('20Kg. Dispensador')
                 ->live(onBlur: true)
                 ->afterStateUpdated(function (?string $state, ?string $old, Get $get, Set $set): void {
+                    Ubicacion::olvidar($set);
+
                     // Un volumen escrito a mano manda: solo se llena si está vacío o si salió del nombre anterior.
                     if (blank($get('contenido')) || (float) $get('contenido') === PesoSku::volumen(PesoSku::desdeTexto($old))) {
                         $set('contenido', PesoSku::volumen(PesoSku::desdeTexto($state)));
@@ -64,12 +68,7 @@ class PresentacionResource extends Resource
                     }
                 })
                 ->helperText(fn (?Presentacion $record): ?string => $record === null ? null : 'Si lo cambia, se cambia también en los SKU que la usan.'),
-            TextInput::make('orden')
-                ->label('Orden')
-                ->integer()
-                ->minValue(0)
-                ->maxValue(1000000)
-                ->helperText('De menor a mayor en las listas. Vacío: va al final.'),
+            ...Ubicacion::campos(Presentacion::class),
             TextInput::make('contenido')
                 ->label('Volumen para el flete')
                 ->numeric()
@@ -104,7 +103,12 @@ class PresentacionResource extends Resource
                     ->label('SKU que la usan')
                     ->state(fn (Presentacion $record): int => $record->skus()->count()),
             ])
-            ->defaultSort('orden')
+            ->defaultSort(fn (Builder $query): Builder => $query->orderBy('orden')->orderBy('nombre'))
+            ->reorderable('orden')
+            ->beforeReordering(fn () => Presentacion::separarOrden())
+            ->reorderRecordsTriggerAction(fn (Action $action, bool $isReordering): Action => $action
+                ->button()
+                ->label($isReordering ? 'Terminar de ordenar' : 'Ordenar arrastrando'))
             ->filters([
                 Filter::make('volumen_por_revisar')
                     ->label('Volumen por revisar')

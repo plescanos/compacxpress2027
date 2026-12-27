@@ -29,6 +29,45 @@ class Presentacion extends Model
         return ['contenido' => 'decimal:3', 'volumen_por_revisar' => 'boolean'];
     }
 
+    /**
+     * Entre la menor y la mayor de su misma unidad (ml, gr, Kg...); si no hay ninguna, entre las de líquidos o de sólidos.
+     *
+     * @return ?array{anterior: ?static, texto: string}
+     */
+    public static function lugarPara(string $nombre, ?self $excepto = null): ?array
+    {
+        $tamano = PesoSku::desdeTexto($nombre);
+
+        if ($tamano === null) {
+            return null;
+        }
+
+        $todas = self::ordenadas($excepto);
+        $unidad = PesoSku::unidad($nombre);
+        $grupo = $todas->filter(fn (self $otra): bool => PesoSku::unidad($otra->nombre) === $unidad);
+
+        if ($grupo->isEmpty()) {
+            $grupo = $todas->filter(fn (self $otra): bool => PesoSku::unidad($otra->nombre) !== null && PesoSku::esLiquido($otra->nombre) === PesoSku::esLiquido($nombre));
+        }
+        if ($grupo->isEmpty()) {
+            return null;
+        }
+
+        // Las del mismo tamaño quedan juntas: la nueva va después de la última.
+        [$menores, $mayores] = $grupo->partition(fn (self $otra): bool => PesoSku::desdeTexto($otra->nombre) <= $tamano);
+        $maximo = $menores->max(fn (self $otra): ?float => PesoSku::desdeTexto($otra->nombre));
+        $minimo = $mayores->min(fn (self $otra): ?float => PesoSku::desdeTexto($otra->nombre));
+        $menor = $menores->last(fn (self $otra): bool => PesoSku::desdeTexto($otra->nombre) === $maximo);
+        $mayor = $mayores->first(fn (self $otra): bool => PesoSku::desdeTexto($otra->nombre) === $minimo);
+        $posicion = fn (self $buscada): int => (int) $todas->search(fn (self $otra): bool => $otra->is($buscada));
+
+        return match (true) {
+            $menor === null => ['anterior' => $todas->get($posicion($mayor) - 1), 'texto' => "antes de {$mayor->nombre}"],
+            $mayor === null, $posicion($menor) > $posicion($mayor) => ['anterior' => $menor, 'texto' => "después de {$menor->nombre}"],
+            default => ['anterior' => $menor, 'texto' => "entre {$menor->nombre} y {$mayor->nombre}"],
+        };
+    }
+
     protected static function booted(): void
     {
         static::saving(function (Presentacion $presentacion): void {

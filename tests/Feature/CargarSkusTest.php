@@ -143,7 +143,7 @@ class CargarSkusTest extends TestCase
         $this->artisan('skus:cargar', ['archivo' => $this->carpeta])->assertSuccessful();
 
         $sal = Sku::where('codigo', 'A-1')->sole();
-        $this->assertSame(['saco', null, 1010], [$sal->presentacion, $sal->peso(), $sal->datosPresentacion->orden]);
+        $this->assertSame(['saco', null, 1000], [$sal->presentacion, $sal->peso(), $sal->datosPresentacion->orden]);
         $this->assertSame(['merchandising'], Sku::where('codigo', 'A-2')->sole()->etiquetas->pluck('slug')->all());
         $this->assertSame(1.0, Sku::where('codigo', 'A-3')->sole()->peso());
     }
