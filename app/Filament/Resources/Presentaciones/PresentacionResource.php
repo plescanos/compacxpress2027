@@ -47,8 +47,8 @@ class PresentacionResource extends Resource
                 ->live(onBlur: true)
                 ->afterStateUpdated(function (?string $state, ?string $old, Get $get, Set $set): void {
                     // Un volumen escrito a mano manda: solo se llena si está vacío o si salió del nombre anterior.
-                    if (blank($get('contenido')) || (float) $get('contenido') === PesoSku::desdeTexto($old)) {
-                        $set('contenido', PesoSku::desdeTexto($state));
+                    if (blank($get('contenido')) || (float) $get('contenido') === PesoSku::volumen(PesoSku::desdeTexto($old))) {
+                        $set('contenido', PesoSku::volumen(PesoSku::desdeTexto($state)));
                     }
                 })
                 ->rule(fn (?Presentacion $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($record): void {
@@ -69,11 +69,10 @@ class PresentacionResource extends Resource
             TextInput::make('contenido')
                 ->label('Volumen para el flete')
                 ->numeric()
-                ->suffix('kg')
                 ->step(0.001)
-                ->minValue(0.001)
+                ->minValue(PesoSku::MINIMO)
                 ->maxValue(9999999.999)
-                ->helperText('Solo el número, en kilos (1 litro = 1 kilo). Se llena solo con lo que dice el nombre: "20Kg. Dispensador" son 20 y "1 Galón" son 3.785. Puede corregirlo. Los SKU nuevos toman este peso; los ya creados conservan el suyo.'),
+                ->helperText('El flete por kilo se multiplica por este número. Se llena solo con lo que dice el nombre: "20Kg. Dispensador" es 20. De un galón para abajo siempre es 1. Puede corregirlo. Los SKU nuevos toman este peso; los ya creados conservan el suyo.'),
         ]);
     }
 
@@ -85,7 +84,7 @@ class PresentacionResource extends Resource
                 TextColumn::make('nombre')->label('Nombre')->searchable()->sortable(),
                 TextColumn::make('contenido')
                     ->label('Volumen para el flete')
-                    ->state(fn (Presentacion $record): ?string => $record->contenido === null ? null : SkusTable::numero((float) $record->contenido).' kg')
+                    ->state(fn (Presentacion $record): ?string => $record->contenido === null ? null : SkusTable::numero((float) $record->contenido))
                     ->placeholder('Sin volumen fijo'),
                 TextColumn::make('usos')
                     ->label('SKU que la usan')

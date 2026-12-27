@@ -8,7 +8,7 @@
         ['sin_cambios', 'Sin cambios', null],
         ['con_error', 'Con error', 'peligro'],
         ['sin_precio', 'Sin precio', 'alerta'],
-        ['sin_peso', 'Sin peso', 'alerta'],
+        ['sin_peso', 'Sin volumen', 'alerta'],
     ];
     $listas = [
         ['errores', $cargado ? 'Estas filas no se guardaron' : 'Estas filas no se guardarán', 'Corríjalas en su archivo y vuelva a subirlo. Las demás filas sí se guardan.', ['Fila', 'Código', 'Qué corregir']],
@@ -51,7 +51,7 @@
     @endif
 
     @if (($totales['sin_peso'] ?? 0) > 0)
-        <p>A los SKU sin peso no se les podrá calcular el flete. Después puede encontrarlos en la lista con el filtro "Solo los que no tienen peso".</p>
+        <p>A los SKU sin volumen no se les podrá calcular el flete. Después puede encontrarlos en la lista con el filtro "Solo los que no tienen volumen".</p>
     @endif
 
     @if (filled($resultado['tablasQueFaltan'] ?? null))

@@ -42,7 +42,7 @@ final class ImportadorSkus
         'contenido' => ['contenido'],
         'iva' => ['iva', 'iva_prod'],
         'precio_antiguo' => ['pvp_sku_base'],
-        'peso_kg' => ['peso_kg', 'peso'],
+        'peso_kg' => ['peso_kg', 'peso', 'volumen'],
         'etiquetas' => ['etiquetas', 'etiqueta'],
         'foto' => ['foto', 'img_file'],
     ];
@@ -134,6 +134,10 @@ final class ImportadorSkus
         if ($registro->exists) {
             unset($datos['slug']);
         }
+        // Un volumen ya guardado manda: pudo corregirse en la pantalla.
+        if ($registro instanceof Presentacion && $registro->contenido !== null) {
+            unset($datos['contenido']);
+        }
 
         $registro->fill(array_filter($datos, fn (mixed $valor): bool => filled($valor)));
         $registro->legacy_id ??= $fila['id'] ?? null;
@@ -168,7 +172,7 @@ final class ImportadorSkus
 
         if ($sku->peso_kg === null) {
             $sku->peso_kg = PesoSku::proponer($sku->presentacion, $sku->precio_por, $sku->contenido === null ? null : (float) $sku->contenido)
-                ?? PesoSku::desdeTexto($sku->nombre);
+                ?? PesoSku::volumen(PesoSku::desdeTexto($sku->nombre));
             $this->totales[$sku->peso_kg === null ? 'sin_peso' : 'peso_calculado']++;
         }
 

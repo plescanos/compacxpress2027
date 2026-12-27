@@ -129,7 +129,7 @@ class SkuForm
                             ->helperText('JPG, PNG o WEBP, de hasta 2 MB.')
                             ->columnSpanFull(),
                     ]),
-                Section::make('Precio y peso')
+                Section::make('Precio y volumen')
                     ->description('Es el precio de partida. Las listas de cada zona y los precios especiales de un cliente se calcularán desde aquí.')
                     ->columnSpanFull()
                     ->columns(2)
@@ -175,29 +175,28 @@ class SkuForm
                             ->native(false)
                             ->live(),
                         TextInput::make('peso_kg')
-                            ->label('Peso')
+                            ->label('Volumen para el flete')
                             ->numeric()
-                            ->suffix('kg')
                             ->step(0.001)
                             ->minValue(0)
                             ->maxValue(9999999.999)
                             // Los importados pueden no traerlo: al editar se avisa, sin impedir corregir otro dato.
                             ->required(fn (string $operation): bool => $operation === 'create')
                             ->live(debounce: 500)
-                            ->helperText('En kilos. De aquí sale el flete. Se propone solo con 1 litro = 1 kilo; puede cambiarlo.'),
+                            ->helperText('El flete por kilo se multiplica por este número. Se propone solo: de un galón para abajo es 1; si trae más, son sus kilos (1 litro = 1 kilo). Puede cambiarlo.'),
                         Aviso::make('Falta el precio')
                             ->key('avisoPrecio')
                             ->description('Este SKU no se podrá vender hasta que tenga un precio base. Escríbalo arriba, sin IVA.')
                             ->visible(fn (Get $get, string $operation): bool => $operation === 'edit' && blank($get('precio_base'))),
-                        Aviso::make('Falta el peso')
+                        Aviso::make('Falta el volumen')
                             ->key('avisoPeso')
-                            ->description(fn (Get $get): string => 'Sin el peso, el sistema no podrá sumar el flete. '.(($peso = self::pesoPropuesto($get)) === null
-                                ? 'Escríbalo arriba, en kilos.'
-                                : 'Por su contenido serían '.SkusTable::numero($peso).' kg (1 litro = 1 kilo). Si es correcto, úselo; si no, escríbalo arriba.'))
+                            ->description(fn (Get $get): string => 'Sin el volumen, el sistema no podrá sumar el flete. '.(($peso = self::pesoPropuesto($get)) === null
+                                ? 'Escríbalo arriba.'
+                                : 'Por lo que trae sería '.SkusTable::numero($peso).'. Si es correcto, úselo; si no, escríbalo arriba.'))
                             ->visible(fn (Get $get, string $operation): bool => $operation === 'edit' && self::faltaPeso($get))
                             ->actions([
                                 Action::make('usarPesoPropuesto')
-                                    ->label(fn (Get $get): string => 'Usar '.SkusTable::numero((float) self::pesoPropuesto($get)).' kg')
+                                    ->label(fn (Get $get): string => 'Usar '.SkusTable::numero((float) self::pesoPropuesto($get)))
                                     ->button()
                                     ->visible(fn (Get $get): bool => self::pesoPropuesto($get) !== null)
                                     ->action(fn (Get $get, Set $set) => $set('peso_kg', self::pesoPropuesto($get))),

@@ -6,6 +6,7 @@ use App\Enums\EstadoSku;
 use App\Enums\PrecioPor;
 use App\Enums\TarifaIva;
 use App\Support\Catalogo;
+use App\Support\PesoSku;
 use Database\Factories\SkuFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -173,9 +174,9 @@ class Sku extends Model
         return $precio === null ? null : round($precio * (1 + $this->iva->porcentaje() / 100), 3);
     }
 
-    /** Kilos de una unidad del SKU, para calcular el flete. Null si no se conoce. */
+    /** Volumen de una unidad del SKU, por el que se multiplica el flete por kilo: 1 hasta un galón. Null si no se conoce. */
     public function peso(): ?float
     {
-        return $this->peso_kg === null ? null : (float) $this->peso_kg;
+        return PesoSku::volumen($this->peso_kg === null ? null : (float) $this->peso_kg);
     }
 }

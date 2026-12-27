@@ -136,7 +136,7 @@ class CargarSkusTest extends TestCase
         $sal = Sku::where('codigo', 'A-1')->sole();
         $this->assertSame(['saco', null, 1010], [$sal->presentacion, $sal->peso(), $sal->datosPresentacion->orden]);
         $this->assertSame(['merchandising'], Sku::where('codigo', 'A-2')->sole()->etiquetas->pluck('slug')->all());
-        $this->assertSame(0.4, Sku::where('codigo', 'A-3')->sole()->peso());
+        $this->assertSame(1.0, Sku::where('codigo', 'A-3')->sole()->peso());
     }
 
     public function test_reads_excel_and_windows_csv(): void
@@ -152,7 +152,7 @@ class CargarSkusTest extends TestCase
         $this->artisan('skus:cargar', ['archivo' => "{$this->carpeta}/windows.csv"])->assertSuccessful();
 
         $champu = Sku::where('codigo', 'A-1')->sole();
-        $this->assertSame(['Champú', 7.125, 3.785], [$champu->nombre, $champu->precio(), $champu->peso()]);
+        $this->assertSame(['Champú', 7.125, 1.0], [$champu->nombre, $champu->precio(), $champu->peso()]);
         $this->assertSame('Jabón', Sku::where('codigo', 'A-2')->sole()->nombre);
     }
 

@@ -8,6 +8,7 @@ use App\Models\Categoria;
 use App\Models\Presentacion;
 use App\Models\Sku;
 use App\Models\User;
+use App\Support\PesoSku;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
@@ -45,6 +46,18 @@ class CatalogoSkusTest extends TestCase
             ->assertHasNoFormErrors();
 
         $this->assertSame(26.0, (float) Presentacion::where('slug', '30kg_tambor')->sole()->contenido);
+    }
+
+    public function test_small_volumes_count_as_one_for_freight_but_not_for_bulk_prices(): void
+    {
+        $sku = Sku::factory()->create(['presentacion' => 'Sachet 250 ml', 'peso_kg' => 0.25]);
+
+        $this->assertSame([1.0, 1.0], [$sku->peso(), (float) $sku->datosPresentacion->contenido]);
+        $this->assertSame(1.0, PesoSku::proponer('500_ml'));
+        $this->assertSame(0.5, PesoSku::contenido('500_ml'));
+        $this->assertSame([1.0, 3.785], [PesoSku::proponer('1_galon'), PesoSku::contenido('1_galon')]);
+        $this->assertSame([1.0, 5.0], [Sku::factory()->make(['peso_kg' => 3.785])->peso(), PesoSku::proponer('5000_ml')]);
+        $this->assertSame(0, Presentacion::where('contenido', '<=', 3.785)->where('contenido', '!=', 1)->count());
     }
 
     public function test_renaming_a_category_does_not_detach_its_skus(): void

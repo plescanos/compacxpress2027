@@ -41,7 +41,7 @@ final class CargaSkus
         'precio_por' => 'unidad',
         'contenido' => '',
         'iva' => 'general',
-        'peso_kg' => 3.785,
+        'peso_kg' => 1,
     ];
 
     /**

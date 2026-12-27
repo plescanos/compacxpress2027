@@ -113,7 +113,7 @@ class SkuResourceTest extends TestCase
         $sku = Sku::factory()->create(['peso_kg' => null]);
 
         Livewire::test(EditSku::class, ['record' => $sku->getRouteKey()])
-            ->assertSee('Falta el peso')
+            ->assertSee('Falta el volumen')
             ->fillForm(['nombre' => 'Corregido'])
             ->call('save')
             ->assertHasNoFormErrors();
@@ -126,7 +126,7 @@ class SkuResourceTest extends TestCase
         Livewire::test(CreateSku::class)
             ->set('data.nombre', 'Desengrasante')
             ->set('data.presentacion', 'Galón')
-            ->assertFormSet(['peso_kg' => 3.785])
+            ->assertFormSet(['peso_kg' => 1.0])
             ->set('data.presentacion', 'Caneca 20 L')
             ->assertFormSet(['peso_kg' => 20.0])
             ->set('data.nombre', 'Alcohol antiséptico')
@@ -143,14 +143,14 @@ class SkuResourceTest extends TestCase
         Livewire::test(EditSku::class, ['record' => $sku->getRouteKey()])
             ->assertFormSet(['peso_kg' => null])
             ->callAction(TestAction::make('usarPesoPropuesto')->schemaComponent('avisoPeso'))
-            ->assertFormSet(['peso_kg' => 3.785])
-            ->assertDontSee('Falta el peso');
+            ->assertFormSet(['peso_kg' => 1.0])
+            ->assertDontSee('Falta el volumen');
     }
 
     #[DataProvider('presentaciones')]
     public function test_reads_the_weight_from_the_presentation(string $presentacion, ?float $peso): void
     {
-        $this->assertSame($peso, PesoSku::proponer($presentacion));
+        $this->assertSame($peso, PesoSku::desdeTexto($presentacion));
     }
 
     /** @return array<string, array{0: string, 1: ?float}> */
@@ -184,7 +184,7 @@ class SkuResourceTest extends TestCase
         $suma->refresh();
         $this->assertSame([40.0, 21.0], [$suma->precio(), $suma->peso()]);
         $this->assertSame("Para hoteles\nContiene: 1 × Jabón (JB), 2 × Cloro (CL).", $suma->descripcion);
-        $this->assertSame([25.0, 1.5], [$propio->refresh()->precio(), $propio->peso()]);
+        $this->assertSame([25.0, 1.0], [$propio->refresh()->precio(), $propio->peso()]);
     }
 
     public function test_replacing_the_photo_deletes_the_old_file(): void

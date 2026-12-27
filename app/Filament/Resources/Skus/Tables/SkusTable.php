@@ -66,11 +66,11 @@ class SkusTable
                     ->placeholder('Sin precio')
                     ->alignEnd(),
                 TextColumn::make('peso')
-                    ->label('Peso')
+                    ->label('Volumen flete')
                     ->badge(fn (Sku $record): bool => $record->peso() === null)
-                    ->state(fn (Sku $record): string => ($peso = $record->peso()) === null ? 'Sin peso' : self::numero($peso).' kg')
+                    ->state(fn (Sku $record): string => ($peso = $record->peso()) === null ? 'Sin volumen' : self::numero($peso))
                     ->color(fn (Sku $record): ?string => $record->peso() === null ? 'warning' : null)
-                    ->tooltip(fn (Sku $record): ?string => $record->peso() === null ? 'Sin el peso no se puede calcular el transporte.' : null)
+                    ->tooltip(fn (Sku $record): ?string => $record->peso() === null ? 'Sin el volumen no se puede calcular el transporte.' : null)
                     ->alignEnd(),
                 TextColumn::make('estado')
                     ->label('Estado')
@@ -101,7 +101,7 @@ class SkusTable
                     ->label('Solo los que no tienen precio')
                     ->query(fn (Builder $query): Builder => $query->whereNull('precio_base')),
                 Filter::make('sin_peso')
-                    ->label('Solo los que no tienen peso')
+                    ->label('Solo los que no tienen volumen')
                     ->query(fn (Builder $query): Builder => $query->whereNull('peso_kg')),
             ])
             ->recordActions([
