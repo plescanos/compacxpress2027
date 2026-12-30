@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\ListasProductos\RelationManagers;
 
+use App\Enums\ClientType;
 use App\Filament\Resources\ListasProductos\ListaProductoResource;
 use App\Filament\Resources\Skus\Tables\SkusTable;
 use App\Models\ListaProducto;
@@ -24,6 +25,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection as Lista;
 
 /** Los SKU de una lista, con el factor de flete que tienen en ella. */
 class SkusRelationManager extends RelationManager
@@ -33,6 +35,11 @@ class SkusRelationManager extends RelationManager
     protected static ?string $inverseRelationship = 'listasProductos';
 
     protected static ?string $title = 'Productos';
+
+    /** @var ?Lista<int, ClientType> leídos una vez por petición, porque la tabla los pide en cada fila */
+    private ?Lista $tipos = null;
+
+    private ?int $noCorresponden = null;
 
     /** Se piden permisos de listas, no de SKU: quien solo ve listas también debe ver sus productos. */
     public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
@@ -47,7 +54,7 @@ class SkusRelationManager extends RelationManager
             ->modelLabel('SKU')
             ->pluralModelLabel('SKU')
             ->description(fn (): ?string => $this->puedeCambiar() ? 'Quitar un SKU lo saca solo de esta lista: no lo borra ni lo desactiva. Los SKU inactivos no aparecen.' : null)
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->activos()->with(['datosCategoria', 'datosPresentacion']))
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->activos()->with(['datosCategoria', 'datosPresentacion', 'datosArmado']))
             ->columns([
                 SkusTable::columnaFoto(),
                 TextColumn::make('codigo')->label('Código')->searchable()->sortable()->visibleFrom('md'),
@@ -68,6 +75,7 @@ class SkusRelationManager extends RelationManager
                     ->description(fn (Sku $record): ?string => $record->pivot->factor_flete === null ? null : 'Propio de esta lista')
                     ->color(fn (Sku $record): ?string => $record->pivot->factor_flete === null ? null : 'info')
                     ->alignEnd(),
+                SkusTable::columnaNoCorresponde(fn (): Lista => $this->tipos(), fn (): int => $this->cuantosNoCorresponden()),
             ])
             ->defaultSort(fn (Builder $query): Builder => $query->ordenados())
             ->filters([
@@ -75,6 +83,7 @@ class SkusRelationManager extends RelationManager
                 Filter::make('factor_propio')
                     ->label('Solo los que tienen un factor propio')
                     ->query(fn (Builder $query): Builder => $query->whereNotNull('lista_producto_sku.factor_flete')),
+                SkusTable::filtroNoCorresponde(fn (): Lista => $this->tipos(), fn (): int => $this->cuantosNoCorresponden()),
             ])
             ->headerActions([
                 Action::make('agregarTodos')
@@ -143,6 +152,17 @@ class SkusRelationManager extends RelationManager
     {
         $this->lista()->ponerFactor($ids, blank($factor) ? null : (float) $factor);
         Notification::make()->success()->title('Factor de flete actualizado')->send();
+    }
+
+    /** @return Lista<int, ClientType> */
+    private function tipos(): Lista
+    {
+        return $this->tipos ??= $this->lista()->tiposDeCliente();
+    }
+
+    private function cuantosNoCorresponden(): int
+    {
+        return $this->noCorresponden ??= $this->tipos()->isEmpty() ? 0 : $this->lista()->skus()->activos()->conAvisoPara($this->tipos())->count();
     }
 
     private function puedeCambiar(): bool

@@ -398,6 +398,7 @@ final class ImportadorSkus
             $contador = $sku->peso_kg === null ? 'sin_peso' : 'peso_calculado';
         }
 
+        $sku->seguirArmado();
         $diferencial = Diferencial::deSku($sku);
         $this->leidas[$numero] = [...self::resumen($sku), 'codigo' => $identidad['codigo'], 'nombre' => $identidad['nombre'] ?: $sku->nombre];
 

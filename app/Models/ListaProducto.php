@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ClientType;
 use App\Enums\EstadoLista;
 use Database\Factories\ListaProductoFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -10,6 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 
 /**
  * Productos que comparten varios clientes. Cada SKU puede tener aquí un factor de flete propio.
@@ -46,6 +48,14 @@ class ListaProducto extends Model
     public function clientes(): HasMany
     {
         return $this->hasMany(Cliente::class);
+    }
+
+    /** @return Collection<int, ClientType> los tipos de los clientes que la tienen, sin repetir */
+    public function tiposDeCliente(): Collection
+    {
+        return $this->clientes()->vigentes()->with('user')->get()
+            ->map(fn (Cliente $cliente): ?ClientType => $cliente->user->tipo_cliente)
+            ->filter()->unique()->values();
     }
 
     public function scopeActivas(Builder $query): Builder

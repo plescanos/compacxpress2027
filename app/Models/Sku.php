@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use App\Enums\ClientType;
 use App\Enums\EstadoSku;
 use App\Enums\PrecioPor;
 use App\Enums\TarifaIva;
+use App\Models\Concerns\RegistraCambiosDeArmado;
 use App\Support\Caracteristicas;
 use App\Support\Catalogo;
 use App\Support\Mayusculas;
@@ -12,6 +14,7 @@ use App\Support\PesoSku;
 use Database\Factories\SkuFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\AsEnumCollection;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -41,15 +44,20 @@ use Illuminate\Support\Str;
  * @property ?string $foto
  * @property ?string $foto_archivo nombre del archivo que trajo la carga
  * @property ?list<array{nombre: string, valor: string}> $caracteristicas
+ * @property ?string $armado terminación de su armado (Armado); null si no es una caneca
+ * @property ?Lista<int, ClientType> $tipos_cliente excepción de este SKU; para saber de quién es use tiposDeCliente()
  */
 #[Fillable([
     'codigo', 'nombre', 'descripcion', 'estado', 'categoria', 'presentacion', 'marca', 'grupo', 'caracteristicas',
     'pvp', 'precio_por', 'contenido', 'iva', 'peso_kg', 'factor_flete', 'foto', 'foto_archivo', 'legacy_id',
+    'armado', 'tipos_cliente',
 ])]
 class Sku extends Model
 {
     /** @use HasFactory<SkuFactory> */
     use HasFactory;
+
+    use RegistraCambiosDeArmado;
 
     /** Disco de las fotos (storage/app/public). */
     public const DISCO_FOTOS = 'public';
@@ -77,12 +85,23 @@ class Sku extends Model
             'peso_kg' => 'decimal:3',
             'factor_flete' => 'decimal:3',
             'caracteristicas' => 'json:unicode',
+            'tipos_cliente' => AsEnumCollection::of(ClientType::class),
         ];
     }
 
     protected static function booted(): void
     {
+        static::creating(function (Sku $sku): void {
+            // Si se dejó vacío a propósito viene como null y se respeta.
+            if (! array_key_exists('armado', $sku->getAttributes())) {
+                $sku->seguirArmado();
+            }
+        });
+
         static::saving(function (Sku $sku): void {
+            if ($sku->tipos_cliente?->isEmpty()) {
+                $sku->tipos_cliente = null;
+            }
             if ($sku->precio_por === PrecioPor::Unidad) {
                 $sku->contenido = null;
             }
@@ -175,6 +194,109 @@ class Sku extends Model
     public function datosPresentacion(): BelongsTo
     {
         return $this->belongsTo(Presentacion::class, 'presentacion', 'slug');
+    }
+
+    /** Armado de su caneca con sus partes; `armado` es solo la terminación. */
+    public function datosArmado(): BelongsTo
+    {
+        return $this->belongsTo(Armado::class, 'armado', 'terminacion');
+    }
+
+    public function datosDeHistorial(): array
+    {
+        return [
+            'Armado' => $this->armado,
+            'Para quién, solo este SKU' => $this->tipos_cliente === null ? null : ucfirst(self::nombresDeTipos($this->tipos_cliente)),
+        ];
+    }
+
+    /** Solo si nació con una excepción: el armado propuesto por el código no es una decisión de nadie. */
+    protected function datosAlCrear(): array
+    {
+        return $this->tipos_cliente === null ? [] : $this->datosDeHistorial();
+    }
+
+    protected function referenciaDeHistorial(): array
+    {
+        return [CambioArmado::SKU, $this->codigo];
+    }
+
+    /** Pone el armado que le toca por su código y nombre nuevos, salvo que alguien haya elegido otro. */
+    public function seguirArmado(): void
+    {
+        if ($this->armado === Armado::proponer($this->getOriginal('codigo'), $this->getOriginal('nombre'))) {
+            $this->armado = Armado::proponer($this->codigo, $this->nombre);
+        }
+    }
+
+    /**
+     * Para qué tipos de cliente es: los suyos o, si no tiene, los de su armado. Vacío es para todos.
+     *
+     * @return Lista<int, ClientType>
+     */
+    public function tiposDeCliente(): Lista
+    {
+        return $this->tipos_cliente ?? $this->datosArmado?->tipos_cliente ?? collect();
+    }
+
+    /** "Para quién" sale de un armado con valor de relleno. Solo IT debe verlo. */
+    public function tiposPorConfirmar(): bool
+    {
+        return $this->tipos_cliente === null && (bool) $this->datosArmado?->por_confirmar;
+    }
+
+    /**
+     * Por qué conviene revisar que lo tengan clientes de estos tipos, o null si corresponde. Solo avisa: no quita ni oculta el producto.
+     *
+     * @param  iterable<ClientType>  $tipos
+     */
+    public function avisoPara(iterable $tipos): ?string
+    {
+        $suyos = $this->tiposDeCliente();
+        $ajenos = collect($tipos)->reject(fn (ClientType $tipo): bool => $suyos->contains($tipo));
+
+        if ($suyos->isEmpty() || $ajenos->isEmpty() || ($this->tiposPorConfirmar() && ! User::veAvisosDeIt())) {
+            return null;
+        }
+
+        return 'Es para '.self::nombresDeTipos($suyos).', no para '.self::nombresDeTipos($ajenos).($this->tiposPorConfirmar() ? ' (provisional)' : '');
+    }
+
+    /** @param  Lista<int, ClientType>  $tipos */
+    public static function nombresDeTipos(Lista $tipos): string
+    {
+        return $tipos->map(fn (ClientType $tipo): string => $tipo->value)->join(', ', ' y ');
+    }
+
+    /**
+     * Los que avisoPara() señala para estos tipos de cliente.
+     *
+     * @param  iterable<ClientType>  $tipos
+     */
+    public function scopeConAvisoPara(Builder $query, iterable $tipos): Builder
+    {
+        // Se revisan aquí y no en la consulta: así la regla es una sola y no depende de cómo busca cada base dentro de un JSON.
+        $ids = self::conDestino()->filter(fn (self $sku): bool => $sku->avisoPara($tipos) !== null)->modelKeys();
+
+        return $query->whereIn('skus.id', $ids);
+    }
+
+    /** Los que son para este tipo de cliente, solo o junto con otros. No incluye los que no dicen para quién son. */
+    public function scopeParaTipo(Builder $query, ClientType $tipo): Builder
+    {
+        $ids = self::conDestino()
+            ->filter(fn (self $sku): bool => $sku->tiposDeCliente()->contains($tipo) && (! $sku->tiposPorConfirmar() || User::veAvisosDeIt()))
+            ->modelKeys();
+
+        return $query->whereIn('skus.id', $ids);
+    }
+
+    /** @return Collection<int, self> los que dicen, por sí mismos o por su armado, para quién son */
+    private static function conDestino(): Collection
+    {
+        return self::query()->with('datosArmado')
+            ->where(fn (Builder $query): Builder => $query->whereNotNull('armado')->orWhereNotNull('tipos_cliente'))
+            ->get(['id', 'armado', 'tipos_cliente']);
     }
 
     public function etiquetas(): BelongsToMany

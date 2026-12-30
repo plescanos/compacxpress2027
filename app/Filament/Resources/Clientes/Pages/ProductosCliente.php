@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Clientes\Pages;
 
+use App\Enums\ClientType;
 use App\Enums\EstadoLista;
 use App\Enums\ExcepcionProducto;
 use App\Filament\Forms\Aviso;
@@ -31,6 +32,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Collection as Lista;
 
 /**
  * Los productos de un cliente con su precio al consumidor final. Quien ve clientes la consulta; quien los gestiona
@@ -44,6 +46,9 @@ class ProductosCliente extends Page implements HasTable
     protected static string $resource = ClienteResource::class;
 
     protected static ?string $breadcrumb = 'Productos y precios';
+
+    /** Contados una vez por petición. */
+    private ?int $noCorresponden = null;
 
     public function mount(int|string $record): void
     {
@@ -95,6 +100,10 @@ class ProductosCliente extends Page implements HasTable
                 ->key('avisoFlete')
                 ->description('Sin él no se calculan los precios. Escríbalo en "Editar cliente". Si no se le cobra transporte, escriba 0.')
                 ->visible(fn (): bool => $this->cliente()->flete_por_kilo === null),
+            Aviso::make(fn (): string => ($total = $this->cuantosNoCorresponden()) === 1 ? 'Un producto no es para este tipo de cliente' : "{$total} productos no son para este tipo de cliente")
+                ->key('avisoTipo')
+                ->description('El cliente los sigue viendo. Revíselos con el filtro "No son para su tipo de cliente": quítelos aquí o, si corresponden, cambie "Para quién es" en el SKU o en su armado.')
+                ->visible(fn (): bool => $this->cuantosNoCorresponden() > 0),
             EmbeddedTable::make(),
         ]);
     }
@@ -102,7 +111,7 @@ class ProductosCliente extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
-            ->query(fn (): Builder => $this->cliente()->productos()->with(['datosCategoria', 'datosPresentacion']))
+            ->query(fn (): Builder => $this->cliente()->productos()->with(['datosCategoria', 'datosPresentacion', 'datosArmado']))
             ->modelLabel('SKU')
             ->pluralModelLabel('SKU')
             ->description(fn (): ?string => $this->descripcion())
@@ -146,6 +155,7 @@ class ProductosCliente extends Page implements HasTable
                     ->color(fn (Sku $record): ?string => PrecioConsumidor::loQueFalta($record, $this->cliente()) === null ? null : 'warning')
                     ->weight('bold')
                     ->alignEnd(),
+                SkusTable::columnaNoCorresponde(fn (): Lista => $this->tipos(), fn (): int => $this->cuantosNoCorresponden()),
             ])
             ->defaultSort(fn (Builder $query): Builder => $query->ordenados())
             ->filters([
@@ -153,6 +163,7 @@ class ProductosCliente extends Page implements HasTable
                 Filter::make('excepciones')
                     ->label('Solo las excepciones de este cliente')
                     ->query(fn (Builder $query): Builder => $query->whereIn('skus.id', $this->cliente()->excepciones()->select('skus.id'))),
+                SkusTable::filtroNoCorresponde(fn (): Lista => $this->tipos(), fn (): int => $this->cuantosNoCorresponden()),
             ])
             ->headerActions([
                 Action::make('agregar')
@@ -174,6 +185,7 @@ class ProductosCliente extends Page implements HasTable
                     ])
                     ->action(function (array $data): void {
                         $this->cliente()->agregarProductos(array_map(intval(...), $data['skus']));
+                        $this->noCorresponden = null;
                         $this->avisar('Productos agregados a este cliente');
                     }),
             ])
@@ -248,12 +260,24 @@ class ProductosCliente extends Page implements HasTable
     private function quitar(array $ids): void
     {
         $this->cliente()->quitarProductos($ids);
+        $this->noCorresponden = null;
         $this->avisar('Productos quitados a este cliente');
     }
 
     private function avisar(string $mensaje): void
     {
         Notification::make()->success()->title($mensaje)->send();
+    }
+
+    /** @return Lista<int, ClientType> el suyo, o ninguno si no está asignado */
+    private function tipos(): Lista
+    {
+        return collect([$this->cliente()->user->tipo_cliente])->filter();
+    }
+
+    private function cuantosNoCorresponden(): int
+    {
+        return $this->noCorresponden ??= $this->tipos()->isEmpty() ? 0 : $this->cliente()->productos()->conAvisoPara($this->tipos())->count();
     }
 
     private function puedeCambiar(): bool

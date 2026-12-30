@@ -2,14 +2,17 @@
 
 namespace App\Filament\Resources\Skus\Tables;
 
+use App\Enums\ClientType;
 use App\Enums\EstadoSku;
 use App\Filament\Resources\Skus\SkuResource;
+use App\Models\Armado;
 use App\Models\Etiqueta;
 use App\Models\Presentacion;
 use App\Models\Sku;
 use App\Models\User;
 use App\Support\Catalogo;
 use App\Support\Mayusculas;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
@@ -23,6 +26,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Js;
 use Illuminate\Support\Str;
@@ -73,6 +77,24 @@ class SkusTable
                         fn (string $texto): bool => str_contains(Str::lower(Str::ascii($texto)), Str::lower(Str::ascii($search))),
                     ))
                     ->toggleable(),
+                TextColumn::make('armado')
+                    ->label('Armado')
+                    ->description(fn (Sku $record): ?string => $record->datosArmado?->descripcion())
+                    ->placeholder('—')
+                    ->sortable()
+                    ->wrap()
+                    ->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('para_quien')
+                    ->label('Para quién')
+                    ->state(fn (Sku $record): ?string => $record->tipos_cliente === null ? $record->datosArmado?->paraQuien() : ucfirst(Sku::nombresDeTipos($record->tipos_cliente)))
+                    ->description(fn (Sku $record): ?string => match (true) {
+                        $record->tipos_cliente !== null => 'Solo este SKU',
+                        $record->tiposPorConfirmar() && User::veAvisosDeIt() => 'Provisional',
+                        default => null,
+                    })
+                    ->placeholder('—')
+                    ->wrap()
+                    ->toggleable(),
                 TextColumn::make('marca')
                     ->label('Marca')
                     ->placeholder('—')
@@ -107,6 +129,16 @@ class SkusTable
                 SelectFilter::make('presentacion')
                     ->label('Presentación')
                     ->options(fn (): array => Catalogo::opciones('presentacion')),
+                SelectFilter::make('armado')
+                    ->label('Armado de la caneca')
+                    ->options(fn (): array => Armado::opciones()),
+                SelectFilter::make('para')
+                    ->label('Para quién')
+                    ->options(ClientType::class)
+                    ->query(fn (Builder $query, array $data): Builder => ($tipo = ClientType::tryFrom((string) ($data['value'] ?? ''))) === null ? $query : $query->paraTipo($tipo)),
+                Filter::make('excepciones_armado')
+                    ->label('Con "para quién" propio')
+                    ->query(fn (Builder $query): Builder => $query->whereNotNull('tipos_cliente')),
                 SelectFilter::make('marca')
                     ->label('Marca')
                     ->options(fn (): array => Catalogo::opciones('marca')),
@@ -146,6 +178,35 @@ class SkusTable
             ->emptyStateIcon(Heroicon::OutlinedCube)
             ->emptyStateHeading('Todavía no hay SKU')
             ->emptyStateDescription('Cree el primero con "Crear SKU" o traiga todos juntos con "Cargar SKU".');
+    }
+
+    /**
+     * Avisa cuando un SKU no es para el tipo de los clientes que lo tienen. Solo sale si hay alguno.
+     *
+     * @param  Closure(): Collection<int, ClientType>  $tipos
+     * @param  Closure(): int  $cuantos
+     */
+    public static function columnaNoCorresponde(Closure $tipos, Closure $cuantos): TextColumn
+    {
+        return TextColumn::make('no_corresponde')
+            ->label('Por revisar')
+            ->state(fn (Sku $record): ?string => $record->avisoPara($tipos()))
+            ->badge()
+            ->color('warning')
+            ->wrap()
+            ->visible(fn (): bool => $cuantos() > 0);
+    }
+
+    /**
+     * @param  Closure(): Collection<int, ClientType>  $tipos
+     * @param  Closure(): int  $cuantos
+     */
+    public static function filtroNoCorresponde(Closure $tipos, Closure $cuantos): Filter
+    {
+        return Filter::make('no_corresponde')
+            ->label(fn (): string => "No son para su tipo de cliente ({$cuantos()})")
+            ->visible(fn (): bool => $cuantos() > 0)
+            ->query(fn (Builder $query): Builder => $query->conAvisoPara($tipos()));
     }
 
     /** Miniatura que se amplía al pasar el mouse y se abre en grande al tocarla. */

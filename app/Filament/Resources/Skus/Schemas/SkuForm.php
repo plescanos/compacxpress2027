@@ -8,8 +8,10 @@ use App\Enums\TarifaIva;
 use App\Filament\Forms\Aviso;
 use App\Filament\Forms\CampoCaracteristicas;
 use App\Filament\Forms\CampoCatalogo;
+use App\Filament\Resources\Armados\ArmadoResource;
 use App\Filament\Resources\Skus\SkuResource;
 use App\Filament\Resources\Skus\Tables\SkusTable;
+use App\Models\Armado;
 use App\Models\Etiqueta;
 use App\Models\Sku;
 use App\Support\Catalogo;
@@ -51,7 +53,10 @@ class SkuForm
                             ->required()
                             ->maxLength(255)
                             ->live(onBlur: true)
-                            ->afterStateUpdated(fn (?string $state, Set $set): mixed => $set('nombre', Mayusculas::texto($state)))
+                            ->afterStateUpdated(function (?string $state, ?string $old, Get $get, Set $set): void {
+                                $set('nombre', Mayusculas::texto($state));
+                                self::proponerArmado([$get('codigo'), $old], [$get('codigo'), $state], $get, $set);
+                            })
                             ->rule(fn (Get $get, ?Sku $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get, $record): void {
                                 if (($error = self::nombreSinDiferencial($get, $record)) !== null) {
                                     $fail($error);
@@ -104,7 +109,8 @@ class SkuForm
                             ->required()
                             ->maxLength(45)
                             ->live(onBlur: true)
-                            ->afterStateUpdated(function (TextInput $component, ?string $state, ?Sku $record): void {
+                            ->afterStateUpdated(function (TextInput $component, ?string $state, ?string $old, ?Sku $record, Get $get, Set $set): void {
+                                self::proponerArmado([$old, $get('nombre')], [$state, $get('nombre')], $get, $set);
                                 $component->state(Sku::normalizarCodigo($state));
 
                                 $livewire = $component->getLivewire();
@@ -198,6 +204,18 @@ class SkuForm
                             ->helperText('Opcional. Reúne varias categorías.'),
                         CampoCaracteristicas::make('caracteristicas')
                             ->columnSpanFull(),
+                        Select::make('armado')
+                            ->label('Armado de la caneca')
+                            ->options(fn (): array => Armado::opciones())
+                            ->searchable()
+                            ->live()
+                            ->placeholder('No es una caneca')
+                            ->helperText('Se propone solo por los tres últimos números del código. Corríjalo si no es el que lleva.'),
+                        ArmadoResource::campoTipos()
+                            ->label('Para quién es, solo este SKU')
+                            ->live()
+                            ->placeholder(fn (Get $get): string => 'Como su armado: '.(Armado::query()->firstWhere('terminacion', $get('armado'))?->paraQuien() ?? 'todos'))
+                            ->helperText('Opcional. Elija aquí solo si este SKU es una excepción. El sistema avisa si lo tiene un cliente de otro tipo, pero no se lo quita.'),
                         TagsInput::make('etiquetas')
                             ->label('Etiquetas para buscar')
                             ->placeholder('Escriba una y presione Enter')
@@ -320,6 +338,19 @@ class SkuForm
             ]);
     }
 
+    /**
+     * El armado sigue al código y al nombre mientras sea el que ellos proponen; uno elegido a mano se queda.
+     *
+     * @param  array{0: ?string, 1: ?string}  $antes  código y nombre
+     * @param  array{0: ?string, 1: ?string}  $ahora
+     */
+    private static function proponerArmado(array $antes, array $ahora, Get $get, Set $set): void
+    {
+        if (($get('armado') ?: null) === Armado::proponer(...$antes)) {
+            $set('armado', Armado::proponer(...$ahora));
+        }
+    }
+
     /** Al crear, llena el peso con la propuesta, sin pisar uno escrito a mano. Al editar se ofrece con un botón. */
     private static function proponerPeso(Get $get, Set $set, HasSchemas $livewire): void
     {
@@ -439,6 +470,7 @@ class SkuForm
             self::enum(PrecioPor::class, $get('precio_por')),
             $get('marca'),
             $get('caracteristicas'),
+            $get('armado'),
         );
     }
 

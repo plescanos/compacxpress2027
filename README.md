@@ -67,7 +67,7 @@ Una **lista de productos** dice qué SKU se venden a los clientes que la compart
 Un SKU es lo que se vende, sea un solo producto o varios juntos: no hay tipos, y lo que trae se escribe en su descripción. Se administran en `/admin/skus`: `productos.ver` permite consultarlos y `productos.gestionar`, crearlos y editarlos. No se borran, se desactivan.
 
 - El precio y el peso se leen con `Sku::precioConIva()`, `precioSinIva()` y `peso()`, no de las columnas: si el precio es por kilo o litro, se multiplica por el contenido del envase.
-- Dos SKU pueden llamarse igual solo si los distingue la presentación, el peso, la venta a granel, la marca o cualquier característica (`App\Support\Diferencial`). El código nunca se repite.
+- Dos SKU pueden llamarse igual solo si los distingue la presentación, el peso, la venta a granel, la marca, el armado de la caneca o cualquier característica (`App\Support\Diferencial`). El código nunca se repite.
 - El peso va en kilos. `App\Support\PesoSku` lo propone desde el contenido o la presentación con la regla de la fábrica (1 litro = 1 kilo, 1 galón = 3.785 kg), igual para todos los líquidos. Un peso ya escrito o importado no se cambia. De ahí sale el volumen para el flete, que devuelven `Sku::peso()` y cada presentación: 1 hasta un galón y los kilos reales de ahí en adelante.
 - `factor_flete` multiplica el flete de cada SKU: 1 es el normal y 0 no paga. Es el `mod_pvp` del extranet antiguo. El precio al consumidor sale de `App\Support\PrecioConsumidor`: PVP con IVA + volumen × flete por kilo del cliente × factor. Es el valor inicial: cada lista de productos o cliente puede tener otro.
 - El IVA se guarda como `general` o `cero`. El porcentaje general está en `config/skus.php` (`IVA_GENERAL` en `.env`).
@@ -92,6 +92,16 @@ php artisan skus:cargar ~/Downloads/productos --fotos=/ruta/images/pc/productos
 - Las presentaciones con `volumen_por_revisar` se listan aparte al cargar hasta que se confirme su volumen en `/admin/presentaciones`. Los datos por confirmar y avisos técnicos solo se muestran al rol IT: use `User::veAvisosDeIt()`.
 - Las subcategorías que no son una presentación (`subcategorias_sin_tamano` en `config/legacy.php`: Promoción, Envases, Varios...) pasan a ser etiquetas.
 - Para leer directo de la base antigua (un volcado SQL cargado en la conexión `legacy`): `php artisan legacy:importar-skus [--dry-run] [--fotos=...]`, con las mismas reglas.
+
+### Armados de canecas
+
+Los tres últimos números del código de una caneca dicen cómo se arma (007 en `G-DA05-007`). Cada armado se edita en `/admin/armados` (`productos.gestionar`): envase, capacidad, respirador, tapa, etiqueta y para qué tipos de cliente es. Las reglas están en la tabla `armados`, no en el código.
+
+- El SKU guarda la terminación en `skus.armado`. `Armado::proponer()` la llena al crearlo o cargarlo, y solo si el nombre parece de caneca: `C-DP-004` es un perfume. En el formulario se puede corregir. La terminación de un armado no cambia después de creada, y solo se borra si ningún SKU la usa.
+- **Para quién es**: `Sku::tiposDeCliente()` devuelve los tipos propios del SKU (`skus.tipos_cliente`, la excepción) o, si no tiene, los de su armado. Vacío es para todos.
+- Si un cliente tiene un producto que no es para su tipo, `Sku::avisoPara()` lo señala en su pantalla y en su lista de productos. Solo avisa: no lo quita ni lo oculta.
+- `armados.por_confirmar` marca un "para quién" de relleno. Solo lo ve IT; los demás leen "Por definir" y no reciben avisos por él. Al inicio solo está confirmado el 004, para franquiciados.
+- **Historial** (`/admin/armados/historial`, tabla `cambios_armados`): quién cambió un armado o la excepción de un SKU, con su cargo, la fecha, el valor anterior y el nuevo. Lo anota el trait `RegistraCambiosDeArmado` desde los modelos, así que incluye cargas y consola. Un cambio hecho con una consulta directa (`query()->update()`) no pasa por ahí: use el modelo.
 
 ## Instalación local
 

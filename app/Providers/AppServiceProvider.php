@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Models\Armado;
 use App\Models\Categoria;
 use App\Models\Presentacion;
 use App\Models\User;
@@ -34,6 +35,7 @@ class AppServiceProvider extends ServiceProvider
             ? true
             : null);
 
+        Gate::policy(Armado::class, CatalogoPolicy::class);
         Gate::policy(Categoria::class, CatalogoPolicy::class);
         Gate::policy(Presentacion::class, CatalogoPolicy::class);
 
