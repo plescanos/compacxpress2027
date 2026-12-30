@@ -14,6 +14,7 @@ use App\Filament\Resources\Skus\Pages\EditSku;
 use App\Models\Armado;
 use App\Models\CambioArmado;
 use App\Models\Cliente;
+use App\Models\Componente;
 use App\Models\ListaProducto;
 use App\Models\Sku;
 use App\Models\User;
@@ -91,9 +92,10 @@ class ArmadoTest extends TestCase
     public function test_changing_a_build_is_recorded_with_who_and_the_previous_value(): void
     {
         $armado = Armado::query()->firstWhere('terminacion', '002');
+        $verde = Componente::withoutEvents(fn (): Componente => Componente::query()->create(['tipo' => 'envase', 'nombre' => 'Caneca verde']));
 
         Livewire::test(ManageArmados::class)
-            ->callAction(TestAction::make('edit')->table($armado), ['envase' => 'Caneca verde', 'tipos_cliente' => ['corporativo', 'hotelero']])
+            ->callAction(TestAction::make('edit')->table($armado), ['partes' => ['envase' => $verde->id], 'tipos_cliente' => ['corporativo', 'hotelero']])
             ->assertHasNoFormErrors();
 
         $armado->refresh();
@@ -102,7 +104,7 @@ class ArmadoTest extends TestCase
         $cambio = CambioArmado::query()->sole();
         $this->assertSame([auth()->user()->name, auth()->user()->cargo(), 'Armado 002 cambiado'], [$cambio->nombre, $cambio->cargo, $cambio->titulo()]);
         $this->assertSame([
-            'Envase: de "Caneca azul reciclada" a "Caneca verde"',
+            'Envase: de "Caneca azul reciclada de 30 kg" a "Caneca verde"',
             'Para quién: de "Hotelero (provisional)" a "Corporativo y hotelero"',
         ], $cambio->textos());
 
@@ -115,7 +117,7 @@ class ArmadoTest extends TestCase
         $otro = $this->caneca('G-BI-011', 'PERFUME 220 ml');
 
         Livewire::test(ManageArmados::class)
-            ->callAction('create', ['terminacion' => '011', 'envase' => 'Tanque', 'tipos_cliente' => ['industrial']])
+            ->callAction('create', ['terminacion' => '011', 'partes' => ['envase' => Componente::query()->firstWhere('codigo', 'C6')->id], 'tipos_cliente' => ['industrial']])
             ->assertHasNoFormErrors();
 
         $this->assertSame(['011', null], [$caneca->refresh()->armado, $otro->refresh()->armado]);
@@ -202,14 +204,15 @@ class ArmadoTest extends TestCase
 
     public function test_migration_assigns_the_build_to_existing_containers(): void
     {
-        $this->artisan('migrate:rollback', ['--path' => ['database/migrations/2026_12_30_173000_create_armados_table.php']]);
+        $migraciones = ['--path' => ['database/migrations/2026_12_30_173000_create_armados_table.php', 'database/migrations/2026_12_30_210000_create_componentes_tables.php']];
+        $this->artisan('migrate:rollback', $migraciones);
         $fila = ['estado' => 'activo', 'precio_por' => 'unidad', 'iva' => 'general', 'factor_flete' => 1];
         Sku::query()->toBase()->insert([
             ['codigo' => 'G-BI04-007', 'nombre' => 'JABON 30 KG. DISPENSADOR', ...$fila],
             ['codigo' => 'C-DP-004', 'nombre' => 'PERFUME 220 ml', ...$fila],
         ]);
 
-        $this->artisan('migrate', ['--path' => ['database/migrations/2026_12_30_173000_create_armados_table.php']]);
+        $this->artisan('migrate', $migraciones);
 
         $this->assertSame(['C-DP-004' => null, 'G-BI04-007' => '007'], Sku::query()->orderBy('codigo')->pluck('armado', 'codigo')->all());
     }

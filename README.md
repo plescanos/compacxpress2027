@@ -93,15 +93,24 @@ php artisan skus:cargar ~/Downloads/productos --fotos=/ruta/images/pc/productos
 - Las subcategorías que no son una presentación (`subcategorias_sin_tamano` en `config/legacy.php`: Promoción, Envases, Varios...) pasan a ser etiquetas.
 - Para leer directo de la base antigua (un volcado SQL cargado en la conexión `legacy`): `php artisan legacy:importar-skus [--dry-run] [--fotos=...]`, con las mismas reglas.
 
+### Gestión de envases
+
+En `/admin/envases` (`productos.gestionar`) está el catálogo de partes: envases, tapas, accesorios, etiquetas del envase y sellos. Sus clases también se amplían, en `/admin/tipos-de-componente`: al crear una aparecen solos su pestaña, su campo y su columna en los armados.
+
+- Tablas: `tipos_componente` (el slug no cambia), `componentes` y `armado_componente`. El único tipo que el código conoce es `envase` (`TipoComponente::ENVASE`), que tiene capacidad y no se borra.
+- Un componente que algún armado lleva no se borra: se desactiva, y deja de ofrecerse sin salir de los armados que ya lo llevan.
+- Los códigos (`C2`, `T5`, `E1`) son los del cartel de la fábrica. El respirador y el accesorio de la tapa son accesorios sueltos, así que la C3 y la T4 del cartel son la C2 y la T5 con su accesorio.
+
 ### Armados de canecas
 
-Los tres últimos números del código de una caneca dicen cómo se arma (007 en `G-DA05-007`). Cada armado se edita en `/admin/armados` (`productos.gestionar`): envase, capacidad, respirador, tapa, etiqueta y para qué tipos de cliente es. Las reglas están en la tabla `armados`, no en el código.
+Los tres últimos números del código de una caneca dicen cómo se arma (007 en `G-DA05-007`). Cada armado se edita en `/admin/armados` (`productos.gestionar`): qué partes lleva, del catálogo de envases, y para qué tipos de cliente es la combinación. Para guardar datos y partes juntos use `Armado::guardarCon()`, que lo anota una sola vez en el historial. Las reglas están en la tabla `armados`, no en el código.
 
 - El SKU guarda la terminación en `skus.armado`. `Armado::proponer()` la llena al crearlo o cargarlo, y solo si el nombre parece de caneca: `C-DP-004` es un perfume. En el formulario se puede corregir. La terminación de un armado no cambia después de creada, y solo se borra si ningún SKU la usa.
 - **Para quién es**: `Sku::tiposDeCliente()` devuelve los tipos propios del SKU (`skus.tipos_cliente`, la excepción) o, si no tiene, los de su armado. Vacío es para todos.
 - Si un cliente tiene un producto que no es para su tipo, `Sku::avisoPara()` lo señala en su pantalla y en su lista de productos. Solo avisa: no lo quita ni lo oculta.
+- **Excepción de un cliente**: en su pantalla de Productos, "Permitir solo a este cliente" acepta un producto que no es para su tipo, con un motivo opcional, y deja de avisar solo para él (`cliente_sku.permitido`, `Cliente::permitirProductos()`). En la lista de productos el aviso se apaga cuando se permitió a todos los clientes que la usan.
 - `armados.por_confirmar` marca un "para quién" de relleno. Solo lo ve IT; los demás leen "Por definir" y no reciben avisos por él. Al inicio solo está confirmado el 004, para franquiciados.
-- **Historial** (`/admin/armados/historial`, tabla `cambios_armados`): quién cambió un armado o la excepción de un SKU, con su cargo, la fecha, el valor anterior y el nuevo. Lo anota el trait `RegistraCambiosDeArmado` desde los modelos, así que incluye cargas y consola. Un cambio hecho con una consulta directa (`query()->update()`) no pasa por ahí: use el modelo.
+- **Historial** (`/admin/armados/historial`, tabla `cambios_armados`): quién cambió un componente, un tipo, un armado o la excepción de un SKU o de un cliente, con su cargo, la fecha, el valor anterior y el nuevo. Lo anota el trait `RegistraCambiosDeArmado` desde los modelos, así que incluye cargas y consola. Un cambio hecho con una consulta directa (`query()->update()`) no pasa por ahí: use el modelo.
 
 ## Instalación local
 

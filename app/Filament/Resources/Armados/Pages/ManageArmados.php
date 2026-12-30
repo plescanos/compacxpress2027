@@ -8,6 +8,7 @@ use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ManageRecords;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Arr;
 
 class ManageArmados extends ManageRecords
 {
@@ -15,7 +16,7 @@ class ManageArmados extends ManageRecords
 
     public function getSubheading(): string
     {
-        return 'Qué lleva cada caneca según los tres últimos números de su código, y para qué clientes es. Sello de todas: '.mb_strtolower(Armado::SELLO).'. Los cambios valen enseguida para todos sus SKU.';
+        return 'Qué lleva cada caneca según los tres últimos números de su código, y para qué tipo de cliente es la combinación. Los cambios valen enseguida para todos sus SKU. Las partes que se pueden elegir se definen en "Gestión de envases".';
     }
 
     protected function getHeaderActions(): array
@@ -26,7 +27,8 @@ class ManageArmados extends ManageRecords
                 ->icon(Heroicon::OutlinedClock)
                 ->color('gray')
                 ->url(ArmadoResource::getUrl('historial')),
-            CreateAction::make(),
+            CreateAction::make()
+                ->using(fn (array $data): Armado => (new Armado)->guardarCon(Arr::except($data, 'partes'), $data['partes'] ?? [])),
         ];
     }
 }

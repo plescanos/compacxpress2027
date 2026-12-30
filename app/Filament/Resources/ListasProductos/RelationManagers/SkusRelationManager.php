@@ -41,6 +41,9 @@ class SkusRelationManager extends RelationManager
 
     private ?int $noCorresponden = null;
 
+    /** @var ?Lista<int, int> */
+    private ?Lista $permitidos = null;
+
     /** Se piden permisos de listas, no de SKU: quien solo ve listas también debe ver sus productos. */
     public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
     {
@@ -75,7 +78,7 @@ class SkusRelationManager extends RelationManager
                     ->description(fn (Sku $record): ?string => $record->pivot->factor_flete === null ? null : 'Propio de esta lista')
                     ->color(fn (Sku $record): ?string => $record->pivot->factor_flete === null ? null : 'info')
                     ->alignEnd(),
-                SkusTable::columnaNoCorresponde(fn (): Lista => $this->tipos(), fn (): int => $this->cuantosNoCorresponden()),
+                SkusTable::columnaNoCorresponde(fn (): Lista => $this->tipos(), fn (): int => $this->cuantosNoCorresponden(), fn (): Lista => $this->permitidos()),
             ])
             ->defaultSort(fn (Builder $query): Builder => $query->ordenados())
             ->filters([
@@ -83,7 +86,7 @@ class SkusRelationManager extends RelationManager
                 Filter::make('factor_propio')
                     ->label('Solo los que tienen un factor propio')
                     ->query(fn (Builder $query): Builder => $query->whereNotNull('lista_producto_sku.factor_flete')),
-                SkusTable::filtroNoCorresponde(fn (): Lista => $this->tipos(), fn (): int => $this->cuantosNoCorresponden()),
+                SkusTable::filtroNoCorresponde(fn (): Lista => $this->tipos(), fn (): int => $this->cuantosNoCorresponden(), fn (): Lista => $this->permitidos()),
             ])
             ->headerActions([
                 Action::make('agregarTodos')
@@ -160,9 +163,15 @@ class SkusRelationManager extends RelationManager
         return $this->tipos ??= $this->lista()->tiposDeCliente();
     }
 
+    /** @return Lista<int, int> */
+    private function permitidos(): Lista
+    {
+        return $this->permitidos ??= $this->lista()->permitidosATodos();
+    }
+
     private function cuantosNoCorresponden(): int
     {
-        return $this->noCorresponden ??= $this->tipos()->isEmpty() ? 0 : $this->lista()->skus()->activos()->conAvisoPara($this->tipos())->count();
+        return $this->noCorresponden ??= $this->tipos()->isEmpty() ? 0 : $this->lista()->skus()->activos()->conAvisoPara($this->tipos())->whereNotIn('skus.id', $this->permitidos())->count();
     }
 
     private function puedeCambiar(): bool

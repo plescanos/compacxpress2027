@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ClientType;
 use App\Enums\EstadoLista;
 use App\Enums\ExcepcionProducto;
 use App\Enums\UserType;
@@ -17,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Datos comerciales de un cliente. Cada usuario de tipo cliente tiene exactamente uno,
@@ -41,7 +43,7 @@ class Cliente extends Model
 
     protected $table = 'clientes';
 
-    /** @var ?Collection<int, object{excepcion: ?string, factor_flete: string|float|null}> excepciones ya leídas, por id del SKU */
+    /** @var ?Collection<int, object{excepcion: ?string, factor_flete: string|float|null, permitido: bool|int, motivo: ?string}> excepciones ya leídas, por id del SKU */
     private ?Collection $excepcionesLeidas = null;
 
     /** @var ?Collection<int, string|float> factores propios de su lista ya leídos, por id del SKU */
@@ -80,10 +82,10 @@ class Cliente extends Model
         return $this->belongsTo(ListaProducto::class);
     }
 
-    /** SKU en los que se aparta de su lista: agregados, quitados o con otro factor de flete. */
+    /** SKU en los que se aparta de su lista: agregados, quitados, con otro factor de flete o permitidos aunque no sean para su tipo. */
     public function excepciones(): BelongsToMany
     {
-        return $this->belongsToMany(Sku::class, 'cliente_sku')->withPivot(['excepcion', 'factor_flete'])->withTimestamps();
+        return $this->belongsToMany(Sku::class, 'cliente_sku')->withPivot(['excepcion', 'factor_flete', 'permitido', 'motivo'])->withTimestamps();
     }
 
     /**
@@ -149,6 +151,7 @@ class Cliente extends Model
         $deLista = $this->skusDeLista()->whereIn('sku_id', $ids)->pluck('sku_id')->all();
 
         $this->cambiarExcepciones(function () use ($ids, $deLista): void {
+            $this->dejarDePermitir($ids);
             $this->excepciones()->detach($ids);
             $this->excepciones()->attach(array_fill_keys($deLista, ['excepcion' => ExcepcionProducto::Quitado->value]));
         });
@@ -163,9 +166,80 @@ class Cliente extends Model
     {
         $this->cambiarExcepciones(function () use ($ids, $factor): void {
             $this->excepciones()->syncWithoutDetaching(array_fill_keys($ids, ['factor_flete' => $factor]));
-            // Sin factor y sin haberse agregado ni quitado, ya no es una excepción.
-            $this->excepciones()->newPivotQuery()->whereNull('factor_flete')->whereNull('excepcion')->delete();
+            $this->borrarExcepcionesVacias();
         });
+    }
+
+    /** Sin factor, sin haberse agregado ni quitado y sin permiso especial, ya no es una excepción. */
+    private function borrarExcepcionesVacias(): void
+    {
+        $this->excepciones()->newPivotQuery()->whereNull('factor_flete')->whereNull('excepcion')->where('permitido', false)->delete();
+    }
+
+    /** Ids de los SKU que compra aunque no sean para su tipo de cliente. */
+    public function permitidos(): Collection
+    {
+        return $this->leerExcepciones()->where('permitido', true)->keys();
+    }
+
+    public function motivoPermitido(Sku $sku): ?string
+    {
+        return $this->leerExcepciones()->get($sku->getKey())?->motivo;
+    }
+
+    /** Por qué conviene revisar que tenga este SKU, o null si es para su tipo o ya se le permitió. */
+    public function avisoDe(Sku $sku): ?string
+    {
+        $tipo = $this->user->tipo_cliente;
+
+        return $tipo instanceof ClientType && ! $this->permitidos()->contains($sku->getKey()) ? $sku->avisoPara([$tipo]) : null;
+    }
+
+    /**
+     * Le permite estos SKU solo a él aunque no sean para su tipo de cliente. La regla no cambia para los demás.
+     *
+     * @param  list<int>  $ids
+     */
+    public function permitirProductos(array $ids, ?string $motivo = null): void
+    {
+        $motivo = blank($motivo) ? null : Str::squish($motivo);
+
+        $this->cambiarExcepciones(function () use ($ids, $motivo): void {
+            $this->anotarPermiso($ids, ['Permitido fuera de su tipo' => 'Sí', 'Motivo' => $motivo]);
+            $this->excepciones()->syncWithoutDetaching(array_fill_keys($ids, ['permitido' => true, 'motivo' => $motivo]));
+        });
+    }
+
+    /**
+     * Deshace permitirProductos(). El producto se queda, pero se vuelve a avisar.
+     *
+     * @param  list<int>  $ids
+     */
+    public function dejarDePermitir(array $ids): void
+    {
+        $ids = $this->permitidos()->intersect($ids)->values()->all();
+
+        if ($ids === []) {
+            return;
+        }
+
+        $this->cambiarExcepciones(function () use ($ids): void {
+            $this->anotarPermiso($ids, ['Permitido fuera de su tipo' => 'No', 'Motivo' => null]);
+            $this->excepciones()->newPivotQuery()->whereIn('sku_id', $ids)->update(['permitido' => false, 'motivo' => null, 'updated_at' => now()]);
+            $this->borrarExcepcionesVacias();
+        });
+    }
+
+    /**
+     * @param  list<int>  $ids
+     * @param  array<string, ?string>  $despues
+     */
+    private function anotarPermiso(array $ids, array $despues): void
+    {
+        foreach (Sku::query()->whereKey($ids)->get() as $sku) {
+            $antes = ['Permitido fuera de su tipo' => $this->permitidos()->contains($sku->id) ? 'Sí' : 'No', 'Motivo' => $this->motivoPermitido($sku)];
+            CambioArmado::anotar(CambioArmado::CLIENTE, Str::limit($this->codigo ?? $this->nombre(), 100, '')." · {$sku->codigo}", 'cambiado', $antes, $despues);
+        }
     }
 
     /** Ids de los SKU de su lista. Una lista inactiva no da productos. */
@@ -181,7 +255,7 @@ class Cliente extends Model
     /** Se leen una sola vez, porque una tabla de precios las pide por cada fila. */
     private function leerExcepciones(): Collection
     {
-        return $this->excepcionesLeidas ??= DB::table('cliente_sku')->where('cliente_id', $this->getKey())->get(['sku_id', 'excepcion', 'factor_flete'])->keyBy('sku_id');
+        return $this->excepcionesLeidas ??= DB::table('cliente_sku')->where('cliente_id', $this->getKey())->get(['sku_id', 'excepcion', 'factor_flete', 'permitido', 'motivo'])->keyBy('sku_id');
     }
 
     /** @param  callable(): void  $cambio */

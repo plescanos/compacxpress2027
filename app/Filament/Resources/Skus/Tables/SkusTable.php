@@ -185,12 +185,13 @@ class SkusTable
      *
      * @param  Closure(): Collection<int, ClientType>  $tipos
      * @param  Closure(): int  $cuantos
+     * @param  Closure(): Collection<int, int>  $permitidos  ids de los que ya se aceptaron como excepción
      */
-    public static function columnaNoCorresponde(Closure $tipos, Closure $cuantos): TextColumn
+    public static function columnaNoCorresponde(Closure $tipos, Closure $cuantos, Closure $permitidos): TextColumn
     {
         return TextColumn::make('no_corresponde')
             ->label('Por revisar')
-            ->state(fn (Sku $record): ?string => $record->avisoPara($tipos()))
+            ->state(fn (Sku $record): ?string => $permitidos()->contains($record->id) ? null : $record->avisoPara($tipos()))
             ->badge()
             ->color('warning')
             ->wrap()
@@ -200,13 +201,14 @@ class SkusTable
     /**
      * @param  Closure(): Collection<int, ClientType>  $tipos
      * @param  Closure(): int  $cuantos
+     * @param  Closure(): Collection<int, int>  $permitidos  ids de los que ya se aceptaron como excepción
      */
-    public static function filtroNoCorresponde(Closure $tipos, Closure $cuantos): Filter
+    public static function filtroNoCorresponde(Closure $tipos, Closure $cuantos, Closure $permitidos): Filter
     {
         return Filter::make('no_corresponde')
             ->label(fn (): string => "No son para su tipo de cliente ({$cuantos()})")
             ->visible(fn (): bool => $cuantos() > 0)
-            ->query(fn (Builder $query): Builder => $query->conAvisoPara($tipos()));
+            ->query(fn (Builder $query): Builder => $query->conAvisoPara($tipos())->whereNotIn('skus.id', $permitidos()));
     }
 
     /** Miniatura que se amplía al pasar el mouse y se abre en grande al tocarla. */

@@ -14,20 +14,20 @@ use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 
-/** Quién cambió un armado o la excepción de un SKU, y qué valor había antes. Es solo de consulta. */
+/** Quién cambió un armado, una de sus partes, o la excepción de un SKU o de un cliente, y qué valor había antes. Es solo de consulta. */
 class HistorialArmados extends Page implements HasTable
 {
     use InteractsWithTable;
 
     protected static string $resource = ArmadoResource::class;
 
-    protected static ?string $title = 'Historial de armados de canecas';
+    protected static ?string $title = 'Historial de envases y armados';
 
     protected static ?string $breadcrumb = 'Historial';
 
     public function getSubheading(): string
     {
-        return 'Cada cambio en los armados, y en el armado o el "para quién" de un SKU. Se llena solo y no se puede cambiar ni borrar desde el sistema.';
+        return 'Cada cambio en los componentes y los armados, en el "para quién" de un SKU y en lo que se permite a un cliente fuera de su tipo. Se llena solo y no se puede cambiar ni borrar desde el sistema.';
     }
 
     protected function getHeaderActions(): array
@@ -55,7 +55,7 @@ class HistorialArmados extends Page implements HasTable
             ])
             ->defaultSort(fn ($query) => $query->latest()->latest('id'))
             ->filters([
-                SelectFilter::make('tipo')->label('En')->options([CambioArmado::ARMADO => 'Armados', CambioArmado::SKU => 'SKU']),
+                SelectFilter::make('tipo')->label('En')->options(CambioArmado::TIPOS),
             ])
             ->emptyStateHeading('Todavía no hay cambios')
             ->emptyStateDescription('Aquí aparecerá cada cambio, con quién lo hizo y el valor anterior.');

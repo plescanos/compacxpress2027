@@ -17,6 +17,7 @@ use App\Support\PrecioConsumidor;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
@@ -36,7 +37,7 @@ use Illuminate\Support\Collection as Lista;
 
 /**
  * Los productos de un cliente con su precio al consumidor final. Quien ve clientes la consulta; quien los gestiona
- * hace aquí las excepciones: otro factor de flete, o productos de más o de menos, sin cambiar la lista de los demás.
+ * hace aquí las excepciones: otro factor de flete, productos de más o de menos, o fuera de su tipo de cliente, sin cambiar la lista de los demás.
  */
 class ProductosCliente extends Page implements HasTable
 {
@@ -102,7 +103,7 @@ class ProductosCliente extends Page implements HasTable
                 ->visible(fn (): bool => $this->cliente()->flete_por_kilo === null),
             Aviso::make(fn (): string => ($total = $this->cuantosNoCorresponden()) === 1 ? 'Un producto no es para este tipo de cliente' : "{$total} productos no son para este tipo de cliente")
                 ->key('avisoTipo')
-                ->description('El cliente los sigue viendo. Revíselos con el filtro "No son para su tipo de cliente": quítelos aquí o, si corresponden, cambie "Para quién es" en el SKU o en su armado.')
+                ->description('El cliente los sigue viendo. Revíselos con el filtro "No son para su tipo de cliente": si este cliente los compra por una razón particular, use "Permitir solo a este cliente"; si no, quítelos. Para cambiar la regla de todos, edite "Para quién es" en el SKU o en su armado.')
                 ->visible(fn (): bool => $this->cuantosNoCorresponden() > 0),
             EmbeddedTable::make(),
         ]);
@@ -123,6 +124,9 @@ class ProductosCliente extends Page implements HasTable
                     ->description(fn (Sku $record): string => implode(' · ', array_filter([
                         $record->datosPresentacion?->nombre,
                         $this->cliente()->excepcion($record) === ExcepcionProducto::Agregado ? 'Agregado solo a este cliente' : null,
+                        $this->cliente()->permitidos()->contains($record->id)
+                            ? 'Permitido solo a este cliente'.(($motivo = $this->cliente()->motivoPermitido($record)) === null ? '' : ": {$motivo}")
+                            : null,
                     ])))
                     ->searchable(query: Mayusculas::buscar('nombre'))
                     ->sortable()
@@ -155,7 +159,7 @@ class ProductosCliente extends Page implements HasTable
                     ->color(fn (Sku $record): ?string => PrecioConsumidor::loQueFalta($record, $this->cliente()) === null ? null : 'warning')
                     ->weight('bold')
                     ->alignEnd(),
-                SkusTable::columnaNoCorresponde(fn (): Lista => $this->tipos(), fn (): int => $this->cuantosNoCorresponden()),
+                SkusTable::columnaNoCorresponde(fn (): Lista => $this->tipos(), fn (): int => $this->cuantosNoCorresponden(), fn (): Lista => $this->cliente()->permitidos()),
             ])
             ->defaultSort(fn (Builder $query): Builder => $query->ordenados())
             ->filters([
@@ -163,7 +167,7 @@ class ProductosCliente extends Page implements HasTable
                 Filter::make('excepciones')
                     ->label('Solo las excepciones de este cliente')
                     ->query(fn (Builder $query): Builder => $query->whereIn('skus.id', $this->cliente()->excepciones()->select('skus.id'))),
-                SkusTable::filtroNoCorresponde(fn (): Lista => $this->tipos(), fn (): int => $this->cuantosNoCorresponden()),
+                SkusTable::filtroNoCorresponde(fn (): Lista => $this->tipos(), fn (): int => $this->cuantosNoCorresponden(), fn (): Lista => $this->cliente()->permitidos()),
             ])
             ->headerActions([
                 Action::make('agregar')
@@ -202,6 +206,36 @@ class ProductosCliente extends Page implements HasTable
                     ->fillForm(fn (Sku $record): array => ['factor_flete' => $this->cliente()->factorPropio($record)])
                     ->schema([ListaProductoResource::campoFactor('Vale solo para este cliente. Déjelo vacío para usar el de su lista.')])
                     ->action(fn (Sku $record, array $data) => $this->ponerFactor([$record->id], $data['factor_flete'])),
+                Action::make('permitir')
+                    ->label('Permitir solo a este cliente')
+                    ->iconButton()
+                    ->tooltip('Permitir solo a este cliente')
+                    ->icon(Heroicon::OutlinedCheckBadge)
+                    ->color('success')
+                    ->authorize(fn (): bool => $this->puedeCambiar())
+                    ->visible(fn (Sku $record): bool => $this->cliente()->avisoDe($record) !== null)
+                    ->modalHeading(fn (Sku $record): string => "Permitir {$record->nombre} solo a este cliente")
+                    ->modalDescription(fn (Sku $record): string => $this->cliente()->avisoDe($record).'. Este cliente lo comprará como excepción y ya no saldrá por revisar. La regla sigue igual para los demás.')
+                    ->modalWidth(Width::Large)
+                    ->modalSubmitActionLabel('Permitir')
+                    ->schema([self::campoMotivo()])
+                    ->action(fn (Sku $record, array $data) => $this->permitir([$record->id], $data['motivo'])),
+                Action::make('dejarDePermitir')
+                    ->label('Quitar el permiso especial')
+                    ->iconButton()
+                    ->tooltip('Quitar el permiso especial')
+                    ->icon(Heroicon::OutlinedArrowUturnLeft)
+                    ->color('gray')
+                    ->authorize(fn (): bool => $this->puedeCambiar())
+                    ->visible(fn (Sku $record): bool => $this->cliente()->permitidos()->contains($record->id))
+                    ->requiresConfirmation()
+                    ->modalHeading('¿Quitar el permiso especial?')
+                    ->modalDescription('El cliente conserva el producto, pero volverá a salir por revisar si no es para su tipo.')
+                    ->action(function (Sku $record): void {
+                        $this->cliente()->dejarDePermitir([$record->id]);
+                        $this->noCorresponden = null;
+                        $this->avisar('Permiso especial quitado');
+                    }),
                 Action::make('quitar')
                     ->label('Quitar')
                     ->iconButton()
@@ -225,6 +259,21 @@ class ProductosCliente extends Page implements HasTable
                     ->schema([ListaProductoResource::campoFactor('Vale solo para este cliente. Déjelo vacío para usar el de su lista.')])
                     ->deselectRecordsAfterCompletion()
                     ->action(fn (Collection $records, array $data) => $this->ponerFactor($records->modelKeys(), $data['factor_flete'])),
+                BulkAction::make('permitirVarios')
+                    ->label('Permitir solo a este cliente')
+                    ->icon(Heroicon::OutlinedCheckBadge)
+                    ->color('success')
+                    ->authorize(fn (): bool => $this->puedeCambiar())
+                    ->visible(fn (): bool => $this->cuantosNoCorresponden() > 0)
+                    ->modalDescription('De los marcados, se permiten los que no son para su tipo de cliente. La regla sigue igual para los demás.')
+                    ->modalWidth(Width::Large)
+                    ->modalSubmitActionLabel('Permitir')
+                    ->schema([self::campoMotivo()])
+                    ->deselectRecordsAfterCompletion()
+                    ->action(fn (Collection $records, array $data) => $this->permitir(
+                        $records->filter(fn (Sku $sku): bool => $this->cliente()->avisoDe($sku) !== null)->modelKeys(),
+                        $data['motivo'],
+                    )),
                 BulkAction::make('quitarVarios')
                     ->label('Quitar a este cliente')
                     ->icon(Heroicon::XMark)
@@ -257,6 +306,23 @@ class ProductosCliente extends Page implements HasTable
     }
 
     /** @param  list<int>  $ids */
+    private function permitir(array $ids, ?string $motivo): void
+    {
+        $this->cliente()->permitirProductos($ids, $motivo);
+        $this->noCorresponden = null;
+        $this->avisar('Permitido solo a este cliente');
+    }
+
+    private static function campoMotivo(): TextInput
+    {
+        return TextInput::make('motivo')
+            ->label('Motivo')
+            ->maxLength(255)
+            ->placeholder('Pidió la caneca con etiqueta genérica')
+            ->helperText('Opcional. Queda junto al producto y en el historial, para que se entienda después.');
+    }
+
+    /** @param  list<int>  $ids */
     private function quitar(array $ids): void
     {
         $this->cliente()->quitarProductos($ids);
@@ -277,7 +343,7 @@ class ProductosCliente extends Page implements HasTable
 
     private function cuantosNoCorresponden(): int
     {
-        return $this->noCorresponden ??= $this->tipos()->isEmpty() ? 0 : $this->cliente()->productos()->conAvisoPara($this->tipos())->count();
+        return $this->noCorresponden ??= $this->tipos()->isEmpty() ? 0 : $this->cliente()->productos()->conAvisoPara($this->tipos())->whereNotIn('skus.id', $this->cliente()->permitidos())->count();
     }
 
     private function puedeCambiar(): bool

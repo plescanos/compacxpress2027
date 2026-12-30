@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Productos que comparten varios clientes. Cada SKU puede tener aquí un factor de flete propio.
@@ -56,6 +57,15 @@ class ListaProducto extends Model
         return $this->clientes()->vigentes()->with('user')->get()
             ->map(fn (Cliente $cliente): ?ClientType => $cliente->user->tipo_cliente)
             ->filter()->unique()->values();
+    }
+
+    /** @return Collection<int, int> ids de los SKU que se permitieron a todos sus clientes, uno por uno: ya no hay qué revisar */
+    public function permitidosATodos(): Collection
+    {
+        $clientes = $this->clientes()->vigentes()->pluck('id');
+
+        return DB::table('cliente_sku')->whereIn('cliente_id', $clientes)->where('permitido', true)
+            ->groupBy('sku_id')->havingRaw('count(*) = ?', [$clientes->count()])->pluck('sku_id');
     }
 
     public function scopeActivas(Builder $query): Builder

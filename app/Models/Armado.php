@@ -7,40 +7,36 @@ use App\Models\Concerns\RegistraCambiosDeArmado;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Casts\AsEnumCollection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Cómo se arma una caneca, según la terminación de su código: G-DA05-007 lleva el armado 007.
  * Dice también para qué tipos de cliente es, salvo en los SKU que tienen los suyos (Sku::tiposDeCliente()).
  *
  * @property string $terminacion es lo que guarda el SKU, por eso no cambia después de creada
- * @property string $envase
- * @property ?string $capacidad_kg lo que cabe en el envase; lo que trae el SKU lo dice su presentación
- * @property ?bool $respirador null si no se indica
- * @property ?bool $tapa_con_accesorio null si no se indica
- * @property ?string $etiqueta
+ * @property-read Collection<int, Componente> $componentes su envase, tapa, accesorios... del catálogo de la gestión de envases
  * @property ?Collection<int, ClientType> $tipos_cliente null es para todos
  * @property bool $por_confirmar `tipos_cliente` es un valor de relleno: solo lo ve IT
  */
-#[Fillable(['terminacion', 'envase', 'capacidad_kg', 'respirador', 'tapa_con_accesorio', 'etiqueta', 'tipos_cliente', 'por_confirmar'])]
+#[Fillable(['terminacion', 'tipos_cliente', 'por_confirmar'])]
 class Armado extends Model
 {
     use RegistraCambiosDeArmado;
 
-    /** Todas las canecas llevan el mismo sello, por eso no es un dato de cada armado. */
-    public const SELLO = 'Rojo de plástico';
-
     protected $table = 'armados';
+
+    /** Sin sus partes no se puede describir. */
+    protected $with = ['componentes'];
 
     protected $attributes = ['por_confirmar' => false];
 
     protected function casts(): array
     {
         return [
-            'capacidad_kg' => 'decimal:3',
-            'respirador' => 'boolean',
-            'tapa_con_accesorio' => 'boolean',
             'tipos_cliente' => AsEnumCollection::of(ClientType::class),
             'por_confirmar' => 'boolean',
         ];
@@ -54,12 +50,51 @@ class Armado extends Model
             }
         });
 
+        // Al borrarlo se pierden sus partes, y el historial las necesita.
+        static::deleting(fn (Armado $armado): Armado => $armado->loadMissing('componentes'));
+
         // Un armado nuevo se asigna a las canecas que ya tenían esa terminación.
         static::created(function (Armado $armado): void {
             Sku::query()->whereNull('armado')->where('codigo', 'like', "%-{$armado->terminacion}")->get()
                 ->filter(fn (Sku $sku): bool => self::proponer($sku->codigo, $sku->nombre) === $armado->terminacion)
                 // Uno por uno, para que cada SKU quede en el historial.
                 ->each(fn (Sku $sku): bool => $sku->update(['armado' => $armado->terminacion]));
+        });
+    }
+
+    public function componentes(): BelongsToMany
+    {
+        return $this->belongsToMany(Componente::class, 'armado_componente')->porTipo();
+    }
+
+    /** @return Collection<int, Componente> los que lleva de un tipo */
+    public function componentesDe(string $tipo): Collection
+    {
+        return $this->componentes->where('tipo', $tipo)->values();
+    }
+
+    /**
+     * Guarda sus datos y sus partes juntos, con una sola anotación en el historial.
+     *
+     * @param  array<string, mixed>  $datos
+     * @param  array<string, int|string|list<int|string>|null>  $partes  slug del tipo => id o ids; los tipos que no vienen no cambian
+     */
+    public function guardarCon(array $datos, array $partes): static
+    {
+        return DB::transaction(function () use ($datos, $partes): static {
+            $accion = $this->exists ? 'cambiado' : 'creado';
+            $antes = $this->exists ? $this->datosDeHistorial() : [];
+
+            $this->sinAnotar(fn (): bool => $this->fill($datos)->save());
+
+            $otras = $this->componentes()->whereNotIn('componentes.tipo', array_keys($partes))->pluck('componentes.id');
+            $elegidas = Componente::query()->whereIn('tipo', array_keys($partes))->whereKey(collect($partes)->flatten()->filter())->pluck('id');
+            $this->componentes()->sync($otras->merge($elegidas));
+            $this->load('componentes');
+
+            $this->anotarCambio($accion, $antes, $this->datosDeHistorial());
+
+            return $this;
         });
     }
 
@@ -98,14 +133,11 @@ class Armado extends Model
 
     public function datosDeHistorial(): array
     {
-        $siNo = fn (?bool $valor): ?string => $valor === null ? null : ($valor ? 'Sí' : 'No');
-
         return [
-            'Envase' => $this->envase,
-            'Capacidad' => $this->capacidad_kg === null ? null : (float) $this->capacidad_kg.' kg',
-            'Respirador' => $siNo($this->respirador),
-            'Tapa con accesorio' => $siNo($this->tapa_con_accesorio),
-            'Etiqueta' => $this->etiqueta,
+            // Todos los tipos, también los que no lleva: así se anota cuando se quita una parte.
+            ...TipoComponente::ordenados()->mapWithKeys(fn (TipoComponente $tipo): array => [
+                $tipo->nombre => $this->componentesDe($tipo->slug)->pluck('nombre')->implode(', ') ?: null,
+            ])->all(),
             'Para quién' => ($this->tipos_cliente === null ? 'Todos' : ucfirst(Sku::nombresDeTipos($this->tipos_cliente))).($this->por_confirmar ? CambioArmado::PROVISIONAL : ''),
         ];
     }
@@ -123,16 +155,9 @@ class Armado extends Model
             ->all();
     }
 
-    /** "Caneca azul reciclada de 30 kg, con respirador, tapa sin accesorio, etiqueta genérica". */
+    /** "Caneca azul reciclada de 30 kg, tapa reciclada para caneca de 30 kg, respirador, etiqueta genérica". */
     public function descripcion(): string
     {
-        $conSin = fn (?bool $lleva): string => $lleva ? 'con' : 'sin';
-
-        return implode(', ', array_filter([
-            $this->envase.($this->capacidad_kg === null ? '' : ' de '.(float) $this->capacidad_kg.' kg'),
-            $this->respirador === null ? null : "{$conSin($this->respirador)} respirador",
-            $this->tapa_con_accesorio === null ? null : "tapa {$conSin($this->tapa_con_accesorio)} accesorio",
-            blank($this->etiqueta) ? null : 'etiqueta '.mb_strtolower($this->etiqueta),
-        ]));
+        return Str::ucfirst($this->componentes->map(fn (Componente $parte): string => Str::lcfirst($parte->nombre))->implode(', '));
     }
 }

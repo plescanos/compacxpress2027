@@ -7,13 +7,13 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 /**
- * Un cambio en un armado o en la excepción de un SKU. Se anota solo, desde los modelos (RegistraCambiosDeArmado),
+ * Un cambio en un armado, en sus partes, o en la excepción de un SKU o de un cliente. Se anota solo, desde los modelos (RegistraCambiosDeArmado),
  * venga de una pantalla, de una carga o de la consola. Ninguna pantalla los cambia ni los borra.
  *
  * @property string $nombre quién lo hizo, con su nombre de ese momento
  * @property ?string $cargo sus roles de ese momento
- * @property string $tipo ARMADO o SKU
- * @property string $referencia terminación o código
+ * @property string $tipo una de las claves de TIPOS
+ * @property string $referencia terminación, código o nombre
  * @property string $accion creado, cambiado o borrado
  * @property list<array{dato: string, antes: ?string, despues: ?string}> $cambios
  */
@@ -25,6 +25,22 @@ class CambioArmado extends Model
     public const ARMADO = 'armado';
 
     public const SKU = 'sku';
+
+    public const COMPONENTE = 'componente';
+
+    public const TIPO_COMPONENTE = 'tipo_componente';
+
+    /** Un producto que se le permite a un cliente aunque no sea para su tipo. */
+    public const CLIENTE = 'cliente';
+
+    /** @var array<string, string> tipo => nombre para mostrar */
+    public const TIPOS = [
+        self::ARMADO => 'Armado',
+        self::COMPONENTE => 'Componente',
+        self::TIPO_COMPONENTE => 'Tipo de componente',
+        self::SKU => 'SKU',
+        self::CLIENTE => 'Cliente',
+    ];
 
     /** Marca de un valor de relleno. Quien no es de IT lee "Por definir" en su lugar. */
     public const PROVISIONAL = ' (provisional)';
@@ -85,6 +101,6 @@ class CambioArmado extends Model
 
     public function titulo(): string
     {
-        return ($this->tipo === self::SKU ? 'SKU ' : 'Armado ').$this->referencia.' '.Str::lower($this->accion);
+        return self::TIPOS[$this->tipo]." {$this->referencia} ".Str::lower($this->accion);
     }
 }

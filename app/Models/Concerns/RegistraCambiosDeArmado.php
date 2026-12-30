@@ -7,6 +7,8 @@ use App\Models\CambioArmado;
 /** Anota en el historial cada cambio de los datos que devuelve datosDeHistorial(). */
 trait RegistraCambiosDeArmado
 {
+    private bool $sinAnotar = false;
+
     protected static function bootRegistraCambiosDeArmado(): void
     {
         static::created(fn (self $registro) => $registro->anotarCambio('creado', [], $registro->datosAlCrear()));
@@ -19,12 +21,28 @@ trait RegistraCambiosDeArmado
         ));
     }
 
+    /** Para un guardado de varios pasos, que se anota una sola vez al final. */
+    protected function sinAnotar(callable $guardar): mixed
+    {
+        $this->sinAnotar = true;
+
+        try {
+            return $guardar();
+        } finally {
+            $this->sinAnotar = false;
+        }
+    }
+
     /**
      * @param  array<string, ?string>  $antes
      * @param  array<string, ?string>  $despues
      */
     private function anotarCambio(string $accion, array $antes, array $despues): void
     {
+        if ($this->sinAnotar) {
+            return;
+        }
+
         [$tipo, $referencia] = $this->referenciaDeHistorial();
 
         CambioArmado::anotar($tipo, $referencia, $accion, $antes, $despues);
