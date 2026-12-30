@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Clientes;
 use App\Filament\Resources\Clientes\Pages\CreateCliente;
 use App\Filament\Resources\Clientes\Pages\EditCliente;
 use App\Filament\Resources\Clientes\Pages\ListClientes;
+use App\Filament\Resources\Clientes\Pages\ProductosCliente;
 use App\Filament\Resources\Clientes\Pages\ViewCliente;
 use App\Filament\Resources\Clientes\Schemas\ClienteForm;
 use App\Filament\Resources\Clientes\Tables\ClientesTable;
@@ -43,7 +44,7 @@ class ClienteResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->vigentes()->with(['user', 'asesor']);
+        return parent::getEloquentQuery()->vigentes()->with(['user', 'asesor', 'listaProducto']);
     }
 
     /** @param  ?Cliente  $record */
@@ -71,6 +72,7 @@ class ClienteResource extends Resource
             'create' => CreateCliente::route('/create'),
             'view' => ViewCliente::route('/{record}'),
             'edit' => EditCliente::route('/{record}/edit'),
+            'productos' => ProductosCliente::route('/{record}/productos'),
         ];
     }
 }

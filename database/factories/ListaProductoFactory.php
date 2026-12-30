@@ -2,13 +2,13 @@
 
 namespace Database\Factories;
 
-use App\Models\ListaPrecio;
+use App\Models\ListaProducto;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
- * @extends Factory<ListaPrecio>
+ * @extends Factory<ListaProducto>
  */
-class ListaPrecioFactory extends Factory
+class ListaProductoFactory extends Factory
 {
     /**
      * @return array<string, mixed>
@@ -16,7 +16,7 @@ class ListaPrecioFactory extends Factory
     public function definition(): array
     {
         return [
-            'nombre' => fake()->unique()->city(),
+            'nombre' => fake()->unique()->words(2, true),
         ];
     }
 }

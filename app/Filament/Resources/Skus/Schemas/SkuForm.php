@@ -227,7 +227,7 @@ class SkuForm
                             ->columnSpanFull(),
                     ]),
                 Section::make('Precio y volumen')
-                    ->description('Es el precio de partida. Las listas de cada zona y los precios especiales de un cliente se calcularán desde aquí.')
+                    ->description('Es el precio de partida. Los precios de cada cliente se calculan desde aquí.')
                     ->columnSpanFull()
                     ->columns(2)
                     ->schema([
@@ -292,7 +292,7 @@ class SkuForm
                             ->required()
                             ->live(debounce: 500)
                             ->formatStateUsing(fn (mixed $state): mixed => is_numeric($state) ? (float) $state : $state)
-                            ->helperText('Cuánto del flete paga este SKU: 1 es el flete normal, 0 es sin flete, 0.5 es la mitad y 2 es el doble. Se aplica en las listas de precios.'),
+                            ->helperText('Cuánto del flete paga este SKU: 1 es el flete normal, 0 es sin flete, 0.5 es la mitad y 2 es el doble. Es el valor inicial: cada lista de productos o cliente puede tener otro.'),
                         Aviso::make('Falta el precio')
                             ->key('avisoPrecio')
                             ->description('Este SKU no se podrá vender hasta que tenga un PVP. Escríbalo arriba, con el IVA incluido.')

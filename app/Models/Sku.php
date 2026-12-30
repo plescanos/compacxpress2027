@@ -37,7 +37,7 @@ use Illuminate\Support\Str;
  * @property ?string $contenido
  * @property TarifaIva $iva
  * @property ?string $peso_kg
- * @property string $factor_flete multiplica el flete: 0 no paga, 1 normal
+ * @property string $factor_flete multiplica el flete: 0 no paga, 1 normal. Es el inicial: una lista o un cliente pueden tener otro (Cliente::factorFlete())
  * @property ?string $foto
  * @property ?string $foto_archivo nombre del archivo que trajo la carga
  * @property ?list<array{nombre: string, valor: string}> $caracteristicas
@@ -182,9 +182,9 @@ class Sku extends Model
         return $this->belongsToMany(Etiqueta::class, 'etiqueta_sku', 'sku_id', 'etiqueta', 'id', 'slug')->orderBy('nombre');
     }
 
-    public function listasPrecios(): BelongsToMany
+    public function listasProductos(): BelongsToMany
     {
-        return $this->belongsToMany(ListaPrecio::class, 'lista_precio_sku')->withTimestamps();
+        return $this->belongsToMany(ListaProducto::class, 'lista_producto_sku')->withPivot('factor_flete')->withTimestamps();
     }
 
     /**
@@ -273,7 +273,7 @@ class Sku extends Model
         return PesoSku::volumen($this->peso_kg === null ? null : (float) $this->peso_kg);
     }
 
-    /** Con factor 0 el SKU no paga flete: su precio es solo el PVP. */
+    /** Según su factor inicial. Para un cliente use Cliente::factorFlete(). */
     public function pagaFlete(): bool
     {
         return (float) $this->factor_flete > 0;

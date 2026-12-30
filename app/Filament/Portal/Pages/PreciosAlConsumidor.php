@@ -5,10 +5,8 @@ namespace App\Filament\Portal\Pages;
 use App\Enums\ClientType;
 use App\Filament\Resources\Skus\Tables\SkusTable;
 use App\Models\Cliente;
-use App\Models\ListaPrecio;
 use App\Models\Sku;
 use App\Support\Catalogo;
-use App\Support\Ciudad;
 use App\Support\Mayusculas;
 use App\Support\PrecioConsumidor;
 use BackedEnum;
@@ -54,8 +52,7 @@ class PreciosAlConsumidor extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
-            ->query(fn (): Builder => Sku::query()->activos()->with(['datosCategoria', 'datosPresentacion'])
-                ->whereHas('listasPrecios', fn (Builder $query): Builder => $query->whereKey($this->lista()?->getKey())))
+            ->query(fn (): Builder => $this->cliente()->productos()->with(['datosCategoria', 'datosPresentacion']))
             ->columns([
                 SkusTable::columnaFoto(),
                 TextColumn::make('codigo')->label('Código')->searchable()->sortable()->visibleFrom('md'),
@@ -76,19 +73,12 @@ class PreciosAlConsumidor extends Page implements HasTable
             ->filters([
                 SelectFilter::make('categoria')->label('Categoría')->options(fn (): array => Catalogo::opciones('categoria')),
             ])
-            ->emptyStateHeading(fn (): string => $this->lista() === null
-                ? 'Todavía no hay una lista de precios para '.(Ciudad::nombre(auth()->user()->ciudad) ?? 'su ciudad')
-                : 'No se encontraron productos')
-            ->emptyStateDescription(fn (): ?string => $this->lista() === null ? 'Pídala a su asesor de Compac.' : null);
+            ->emptyStateHeading(fn (): string => $this->cliente()->productos()->exists() ? 'No se encontraron productos' : 'Todavía no tiene productos asignados')
+            ->emptyStateDescription(fn (): ?string => $this->cliente()->productos()->exists() ? null : 'Pídalos a su asesor de Compac.');
     }
 
     private function cliente(): Cliente
     {
         return auth()->user()->cliente;
-    }
-
-    private function lista(): ?ListaPrecio
-    {
-        return once(fn (): ?ListaPrecio => ListaPrecio::paraCiudad(auth()->user()->ciudad));
     }
 }

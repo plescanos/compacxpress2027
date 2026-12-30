@@ -1,22 +1,22 @@
 <?php
 
-namespace App\Filament\Resources\ListasPrecios\Pages;
+namespace App\Filament\Resources\ListasProductos\Pages;
 
-use App\Filament\Resources\ListasPrecios\ListaPrecioResource;
-use App\Models\ListaPrecio;
+use App\Filament\Resources\ListasProductos\ListaProductoResource;
+use App\Models\ListaProducto;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
-class CreateListaPrecio extends CreateRecord
+class CreateListaProducto extends CreateRecord
 {
-    protected static string $resource = ListaPrecioResource::class;
+    protected static string $resource = ListaProductoResource::class;
 
     protected function handleRecordCreation(array $data): Model
     {
-        return DB::transaction(function () use ($data): ListaPrecio {
-            $lista = ListaPrecio::create(Arr::except($data, 'incluir_todos'));
+        return DB::transaction(function () use ($data): ListaProducto {
+            $lista = ListaProducto::create(Arr::except($data, 'incluir_todos'));
 
             if ($data['incluir_todos']) {
                 $lista->agregarTodos();
