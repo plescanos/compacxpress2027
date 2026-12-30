@@ -43,6 +43,14 @@ Se administran en `/admin/clientes`: `clientes.ver` permite consultarlos y `clie
 - El código y el RUC (10 o 13 dígitos) se validan solo cuando cambian: los clientes importados conservan su código, aunque esté repetido o no tenga guion, y se pueden editar.
 - Límite de crédito y plazo de pago son opcionales. Para quitarlos: su migración (`add_credito_to_clientes_table`), su sección en `ClienteForm` y las dos columnas en el modelo `Cliente`.
 
+### Respaldar y actualizar la base de clientes
+
+En `/admin/users`, con un permiso para cada botón (`usuarios.respaldar_clientes` y `usuarios.actualizar_clientes`, al inicio solo en Gerente e IT; se cambian en `/admin/roles`):
+
+- **Respaldar** descarga todos los clientes en Excel o CSV, sin contraseñas (`App\Support\RespaldoClientes`).
+- **Actualizar** recibe ese archivo modificado, muestra cada cambio (antes y después) y guarda solo al confirmar (`App\Support\ActualizacionClientes`). Busca al cliente por `id_cliente` o, si falta, por `codigo`. No crea clientes; los que no vienen en el archivo y las celdas vacías no cambian nada. Una fila con algún error no se guarda; las demás sí.
+- **Ver registro** (`registros_clientes`) guarda quién lo hizo, con el nombre y el cargo (sus roles) de ese momento, la fecha y la hora. Lo ve quien tiene alguno de los dos permisos.
+
 La portada de `/portal` muestra los accesos del cliente. Se definen en `App\Filament\Portal\Pages\Inicio::accesos()`: el que no tiene `url` aparece como "Próximamente".
 
 ## SKU
