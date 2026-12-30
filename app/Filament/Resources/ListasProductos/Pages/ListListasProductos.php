@@ -3,8 +3,10 @@
 namespace App\Filament\Resources\ListasProductos\Pages;
 
 use App\Filament\Resources\ListasProductos\ListaProductoResource;
+use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
+use Filament\Support\Icons\Heroicon;
 
 class ListListasProductos extends ListRecords
 {
@@ -19,6 +21,14 @@ class ListListasProductos extends ListRecords
 
     protected function getHeaderActions(): array
     {
-        return [CreateAction::make()];
+        return [
+            Action::make('cargar')
+                ->label('Cargar desde archivo')
+                ->icon(Heroicon::OutlinedArrowUpTray)
+                ->color('gray')
+                ->url(ListaProductoResource::getUrl('cargar'))
+                ->visible(fn (): bool => CargarListaProductos::canAccess()),
+            CreateAction::make(),
+        ];
     }
 }

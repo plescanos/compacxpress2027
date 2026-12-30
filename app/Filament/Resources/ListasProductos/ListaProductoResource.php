@@ -4,6 +4,7 @@ namespace App\Filament\Resources\ListasProductos;
 
 use App\Enums\EstadoLista;
 use App\Filament\Forms\Aviso;
+use App\Filament\Resources\ListasProductos\Pages\CargarListaProductos;
 use App\Filament\Resources\ListasProductos\Pages\CreateListaProducto;
 use App\Filament\Resources\ListasProductos\Pages\EditListaProducto;
 use App\Filament\Resources\ListasProductos\Pages\ListListasProductos;
@@ -136,6 +137,7 @@ class ListaProductoResource extends Resource
         return [
             'index' => ListListasProductos::route('/'),
             'create' => CreateListaProducto::route('/create'),
+            'cargar' => CargarListaProductos::route('/cargar'),
             'view' => ViewListaProducto::route('/{record}'),
             'edit' => EditListaProducto::route('/{record}/edit'),
         ];
