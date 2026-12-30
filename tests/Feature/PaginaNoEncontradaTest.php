@@ -24,8 +24,10 @@ class PaginaNoEncontradaTest extends TestCase
     {
         $this->get($direccion)
             ->assertNotFound()
+            ->assertSee('aria-label="Error 404"', false)
+            ->assertDontSee('@yield')
             ->assertSee('Esta página no existe')
-            ->assertSee('images/compac-xpress.webp')
+            ->assertSee('images/logo-compacxpress.webp')
             ->assertSee('href="'.url($inicio).'" class="boton"', false);
     }
 }
