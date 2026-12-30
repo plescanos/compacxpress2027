@@ -25,30 +25,34 @@ use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
 
-/** Panel de armados de canecas: qué lleva cada terminación del código y para quién es. */
+/**
+ * Gestión de envases. Cada envase es una combinación de piezas con su número, que es la terminación del código del
+ * SKU: 001 = caneca blanca + tapa + etiqueta comercial + sello rojo. En el código se llama Armado; en pantalla, envase.
+ */
 class ArmadoResource extends Resource
 {
+    public const MENU = 'Gestión de envases';
+
     protected static ?string $model = Armado::class;
 
-    protected static ?string $slug = 'armados';
+    protected static ?string $slug = 'envases';
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedPuzzlePiece;
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArchiveBox;
 
-    protected static ?string $navigationLabel = 'Armados de canecas';
+    protected static ?string $navigationLabel = self::MENU;
 
-    protected static ?string $modelLabel = 'armado';
+    protected static ?string $modelLabel = 'envase';
 
-    protected static ?string $pluralModelLabel = 'armados de canecas';
+    protected static ?string $pluralModelLabel = 'envases';
 
     protected static ?string $recordTitleAttribute = 'terminacion';
 
     protected static string|\UnitEnum|null $navigationGroup = 'Comercial';
-
-    protected static ?string $navigationParentItem = ComponenteResource::MENU;
 
     public static function form(Schema $schema): Schema
     {
@@ -65,7 +69,7 @@ class ArmadoResource extends Resource
                 ->disabledOn('edit')
                 ->helperText(fn (string $operation): string => $operation === 'edit'
                     ? 'No cambia, porque los SKU la usan.'
-                    : 'Los tres últimos números del código: 007 en G-DA05-007. Se asignará a las canecas que ya la tengan.'),
+                    : 'Los tres últimos números del código del SKU: 004 en C-DA09-004. Se asignará a las canecas que ya la tengan.'),
             ...TipoComponente::ordenados()->map(self::campoPartes(...))->all(),
             self::campoTipos()
                 ->label('Para quién es')
@@ -87,12 +91,18 @@ class ArmadoResource extends Resource
     {
         return $table
             ->columns([
-                TextColumn::make('terminacion')->label('Terminación')->weight('bold')->searchable()->sortable(),
+                TextColumn::make('terminacion')->label('Envase')->weight('bold')->searchable()->sortable(),
+                TextColumn::make('combinacion')
+                    ->label('Es la combinación de')
+                    ->state(fn (Armado $record): string => $record->descripcion())
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->orWhereHas('componentes', fn (Builder $piezas): Builder => $piezas->where('componentes.nombre', 'like', "%{$search}%")))
+                    ->wrap(),
                 ...TipoComponente::ordenados()->map(fn (TipoComponente $tipo): TextColumn => TextColumn::make("partes_{$tipo->slug}")
                     ->label($tipo->varios ? $tipo->plural : $tipo->nombre)
                     ->state(fn (Armado $record): ?string => $record->componentesDe($tipo->slug)->pluck('nombre')->implode(', ') ?: null)
                     ->placeholder('—')
-                    ->toggleable()
+                    // La combinación ya las dice todas; por separado sirven para comparar.
+                    ->toggleable(isToggledHiddenByDefault: true)
                     ->wrap())->all(),
                 TextColumn::make('para_quien')
                     ->label('Para quién')
@@ -110,6 +120,13 @@ class ArmadoResource extends Resource
             ->defaultSort('terminacion')
             ->paginated(false)
             ->filters([
+                SelectFilter::make('pieza')
+                    ->label('Que lleven esta pieza')
+                    ->searchable()
+                    ->options(fn (): array => Componente::query()->porTipo()->pluck('nombre', 'id')->all())
+                    ->query(fn (Builder $query, array $data): Builder => blank($data['value'] ?? null)
+                        ? $query
+                        : $query->whereHas('componentes', fn (Builder $piezas): Builder => $piezas->whereKey($data['value']))),
                 Filter::make('por_confirmar')
                     ->label('Provisionales')
                     ->visible(fn (): bool => User::veAvisosDeIt())
@@ -151,7 +168,7 @@ class ArmadoResource extends Resource
             ->options(fn (?Armado $record): array => Componente::query()->where('tipo', $tipo->slug)
                 ->where(fn (Builder $query): Builder => $query->where('activo', true)->orWhereIn('id', $record?->componentesDe($tipo->slug)->modelKeys() ?? []))
                 ->porTipo()->get()
-                ->mapWithKeys(fn (Componente $parte): array => [$parte->id => $parte->nombre.($parte->activo ? '' : ' (inactivo)')])->all())
+                ->mapWithKeys(fn (Componente $parte): array => [$parte->id => $parte->nombre.($parte->activo ? '' : ' (inactiva)')])->all())
             // Si hay uno solo, como el sello, un armado nuevo ya lo trae.
             ->default(fn (): int|array|null => $activos()->count() === 1 ? ($tipo->varios ? null : $activos()->value('id')) : null)
             ->placeholder($tipo->varios ? 'Ninguno' : 'Elija')
@@ -160,16 +177,10 @@ class ArmadoResource extends Resource
             ->createOptionUsing(fn (array $data): int => Componente::query()->create([...$data, 'tipo' => $tipo->slug])->id);
     }
 
-    /** La pantalla de armados con el formulario de este ya abierto. */
+    /** La lista de envases con el formulario de este ya abierto. */
     public static function urlEditar(Armado $armado): string
     {
         return self::getUrl('index', ['tableAction' => 'edit', 'tableActionRecord' => $armado->getKey()]);
-    }
-
-    /** La pantalla de armados con el formulario de uno nuevo ya abierto. */
-    public static function urlCrear(): string
-    {
-        return self::getUrl('index', ['action' => 'create']);
     }
 
     public static function getPages(): array

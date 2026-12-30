@@ -65,9 +65,9 @@ class ComponenteTest extends TestCase
 
     public function test_starts_with_the_parts_of_the_factory_poster(): void
     {
-        $this->assertSame('Caneca blanca de 20 kg, tapa para caneca de 20 kg, etiqueta comercial, sello rojo de plástico', $this->armado('001')->descripcion());
-        $this->assertSame('Caneca azul reciclada de 30 kg, tapa reciclada para caneca de 30 kg, accesorio de la tapa, respirador, etiqueta genérica, sello rojo de plástico', $this->armado('006')->descripcion());
-        $this->assertSame('Caneca reciclada de 220 kg, tapa reciclada para caneca de 220 kg, etiqueta comercial, sello rojo de plástico', $this->armado('010')->descripcion());
+        $this->assertSame('Caneca blanca de 20 kg + tapa para caneca de 20 kg + etiqueta comercial + sello rojo de plástico', $this->armado('001')->descripcion());
+        $this->assertSame('Caneca azul reciclada de 30 kg + tapa reciclada para caneca de 30 kg + accesorio de la tapa + respirador + etiqueta genérica + sello rojo de plástico', $this->armado('006')->descripcion());
+        $this->assertSame('Caneca reciclada de 220 kg + tapa reciclada para caneca de 220 kg + etiqueta comercial + sello rojo de plástico', $this->armado('010')->descripcion());
     }
 
     public function test_migration_keeps_what_was_already_edited_and_can_be_undone(): void
@@ -80,9 +80,9 @@ class ComponenteTest extends TestCase
 
         $this->artisan('migrate', self::MIGRACION);
 
-        $this->assertStringStartsWith('Bidón verde de 25.5 kg, tapa', $this->armado('003')->descripcion());
+        $this->assertStringStartsWith('Bidón verde de 25.5 kg + tapa', $this->armado('003')->descripcion());
         $this->assertSame(['Etiqueta comercial'], $this->armado('003')->componentesDe('etiqueta')->pluck('nombre')->all());
-        $this->assertSame('Tanque, respirador, etiqueta hotel, sello rojo de plástico', $this->armado('011')->descripcion());
+        $this->assertSame('Tanque + respirador + etiqueta hotel + sello rojo de plástico', $this->armado('011')->descripcion());
     }
 
     public function test_adds_a_part_from_the_open_tab_and_rejects_repeated_ones(): void
@@ -95,7 +95,7 @@ class ComponenteTest extends TestCase
             ->assertCanNotSeeTableRecords([$this->componente('Etiqueta comercial')]);
 
         $this->assertSame(['accesorio', 'A1'], [$this->componente('Llave dispensadora')->tipo, $this->componente('Llave dispensadora')->codigo]);
-        $this->assertSame('Componente Llave dispensadora creado', CambioArmado::query()->sole()->titulo());
+        $this->assertSame('Pieza Llave dispensadora creada', CambioArmado::query()->sole()->titulo());
 
         $pantalla()->callAction('create', ['nombre' => 'LLAVE  Dispensadora'])->assertHasFormErrors(['nombre']);
         $pantalla()->callAction('create', ['nombre' => 'Otra', 'codigo' => 'A1 '])->assertHasFormErrors(['codigo']);
@@ -158,11 +158,20 @@ class ComponenteTest extends TestCase
         $this->assertTrue($this->armado('001')->componentes->contains($usada));
     }
 
-    public function test_each_build_number_opens_that_build(): void
+    public function test_builds_show_their_combination_and_each_number_opens_its_build(): void
     {
         $armado = $this->armado('009');
         $url = ArmadoResource::urlEditar($armado);
 
+        Livewire::test(ManageArmados::class)
+            ->assertTableColumnStateSet('combinacion', $armado->descripcion(), $armado)
+            ->filterTable('pieza', $armado->componentesDe('envase')->first()->id)
+            ->assertCanSeeTableRecords([$armado])
+            ->assertCanNotSeeTableRecords([$this->armado('001')]);
+        Livewire::test(ManageArmados::class)
+            ->searchTable('220')
+            ->assertCanSeeTableRecords([$this->armado('010')])
+            ->assertCanNotSeeTableRecords([$armado]);
         Livewire::test(ManageComponentes::class)
             ->assertSeeHtml('href="'.e($url).'"')
             ->assertSee('se llena sola');
@@ -185,7 +194,7 @@ class ComponenteTest extends TestCase
     {
         $this->armado('009')->delete();
 
-        $this->assertContains('Envase: Caneca reciclada de 60 kg', CambioArmado::query()->sole()->textos());
+        $this->assertContains('Caneca o bidón: Caneca reciclada de 60 kg', CambioArmado::query()->sole()->textos());
     }
 
     public function test_only_who_manages_products_opens_the_module(): void

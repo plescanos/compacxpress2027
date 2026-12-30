@@ -25,28 +25,28 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
-/** Gestión de envases: el catálogo de partes (envases, tapas, accesorios, etiquetas...) con las que se definen los armados. */
+/** Piezas sueltas (canecas, tapas, accesorios, etiquetas...). Un envase es una combinación de ellas: ver ArmadoResource. */
 class ComponenteResource extends Resource
 {
-    public const MENU = 'Gestión de envases';
-
-    private const SIN_ARMADOS = 'Ninguno: elegirlo en un armado';
+    private const SIN_ARMADOS = 'Ninguno: elegirla en un envase';
 
     protected static ?string $model = Componente::class;
 
-    protected static ?string $slug = 'envases';
+    protected static ?string $slug = 'piezas';
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArchiveBox;
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedPuzzlePiece;
 
-    protected static ?string $navigationLabel = self::MENU;
+    protected static ?string $navigationLabel = 'Piezas';
 
-    protected static ?string $modelLabel = 'componente';
+    protected static ?string $modelLabel = 'pieza';
 
-    protected static ?string $pluralModelLabel = 'componentes';
+    protected static ?string $pluralModelLabel = 'piezas';
 
     protected static ?string $recordTitleAttribute = 'nombre';
 
     protected static string|\UnitEnum|null $navigationGroup = 'Comercial';
+
+    protected static ?string $navigationParentItem = ArmadoResource::MENU;
 
     public static function form(Schema $schema): Schema
     {
@@ -59,13 +59,13 @@ class ComponenteResource extends Resource
                 ->live()
                 ->native(false)
                 ->disabledOn('edit')
-                ->helperText(fn (string $operation): string => $operation === 'edit' ? 'No cambia, porque los armados lo usan así.' : 'Si no está en la lista, créelo en "Tipos de componente".')
+                ->helperText(fn (string $operation): string => $operation === 'edit' ? 'No cambia, porque los envases la usan así.' : 'Si no está en la lista, créelo en "Tipos de pieza".')
                 ->columnSpanFull(),
             ...self::campos(),
             Toggle::make('activo')
-                ->label('Activo')
+                ->label('Activa')
                 ->default(true)
-                ->helperText('Apáguelo si ya no se usa: deja de ofrecerse en los armados, pero los que lo llevan lo conservan.')
+                ->helperText('Apáguela si ya no se usa: deja de ofrecerse en los envases, pero los que la llevan la conservan.')
                 ->columnSpanFull(),
         ]);
     }
@@ -92,12 +92,12 @@ class ComponenteResource extends Resource
                     $igual = Componente::igualA((string) $tipoDe($get), (string) $value, $editado($record));
 
                     if ($igual !== null) {
-                        $fail("Ya existe \"{$igual->nombre}\"".($igual->activo ? '.' : ', pero está inactivo. Actívelo en lugar de crear otro.'));
+                        $fail("Ya existe \"{$igual->nombre}\"".($igual->activo ? '.' : ', pero está inactiva. Actívela en lugar de crear otra.'));
                     }
                 })
                 ->helperText(fn (?Model $record): string => blank($usos = $editado($record)?->armados->pluck('terminacion')->implode(', '))
-                    ? 'Escríbalo completo, con forma, color y tamaño si importan: así se lee en los armados.'
-                    : "Si lo cambia, cambia en los armados que lo llevan: {$usos}.")
+                    ? 'Escríbalo completo, con forma, color y tamaño si importan: así se lee en los envases.'
+                    : "Si lo cambia, cambia en los envases que la llevan: {$usos}.")
                 ->columnSpanFull(),
             TextInput::make('capacidad_kg')
                 ->label('Capacidad')
@@ -128,7 +128,7 @@ class ComponenteResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->description('"Armados que lo llevan" se llena sola: son los tres últimos números del código del SKU (007 en G-DA05-007). Toque un número para abrir ese armado y cambiar sus partes. Para uno que no existe, como 011, use "Crear armado".')
+            ->description('Una pieza sola no es un envase: el 001 es la combinación de su caneca, su tapa, su etiqueta y su sello. "Envases que la llevan" se llena sola; toque un número para abrir ese envase y cambiar sus piezas.')
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['datosTipo', 'armados']))
             ->columns([
                 TextColumn::make('nombre')
@@ -149,8 +149,8 @@ class ComponenteResource extends Resource
                     ->placeholder('—')
                     ->visible(fn (ManageComponentes $livewire): bool => in_array($livewire->tipoElegido(), [null, TipoComponente::ENVASE], true)),
                 TextColumn::make('usos')
-                    ->label('Armados que lo llevan')
-                    ->headerTooltip('Se llena sola. Son los tres últimos números del código del SKU: 007 en G-DA05-007.')
+                    ->label('Envases que la llevan')
+                    ->headerTooltip('Se llena sola. Son los tres últimos números del código del SKU: 004 en C-DA09-004.')
                     ->state(fn (Componente $record): array => $record->armados->pluck('terminacion')->all() ?: [self::SIN_ARMADOS])
                     // Con $state en la función, cada número lleva su propio enlace.
                     ->url(fn (Componente $record, string $state): string => $state === self::SIN_ARMADOS
@@ -160,22 +160,22 @@ class ComponenteResource extends Resource
                     ->wrap(),
                 TextColumn::make('estado')
                     ->label('Estado')
-                    ->state(fn (Componente $record): string => $record->activo ? 'Activo' : 'Inactivo')
+                    ->state(fn (Componente $record): string => $record->activo ? 'Activa' : 'Inactiva')
                     ->badge()
                     ->color(fn (Componente $record): string => $record->activo ? 'success' : 'gray'),
             ])
             ->defaultSort(fn (Builder $query): Builder => $query->porTipo())
             ->paginated(false)
             ->filters([
-                TernaryFilter::make('activo')->label('Estado')->trueLabel('Activos')->falseLabel('Inactivos')->placeholder('Todos'),
+                TernaryFilter::make('activo')->label('Estado')->trueLabel('Activas')->falseLabel('Inactivas')->placeholder('Todas'),
             ])
             ->recordActions([
                 EditAction::make(),
                 DeleteAction::make()
-                    ->modalDescription('Se puede borrar porque ningún armado lo lleva.'),
+                    ->modalDescription('Se puede borrar porque ningún envase la lleva.'),
             ])
-            ->emptyStateHeading('Todavía no hay ninguno')
-            ->emptyStateDescription('Agréguelo con "Agregar componente" y luego elíjalo en los armados que lo llevan.');
+            ->emptyStateHeading('Todavía no hay ninguna')
+            ->emptyStateDescription('Agréguela con "Agregar pieza" y luego elíjala en los envases que la llevan.');
     }
 
     public static function getPages(): array

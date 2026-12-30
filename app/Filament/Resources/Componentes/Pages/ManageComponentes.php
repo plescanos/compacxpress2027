@@ -10,7 +10,6 @@ use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ManageRecords;
 use Filament\Schemas\Components\Tabs\Tab;
-use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 
 class ManageComponentes extends ManageRecords
@@ -19,30 +18,23 @@ class ManageComponentes extends ManageRecords
 
     protected static string $resource = ComponenteResource::class;
 
-    protected static ?string $title = ComponenteResource::MENU;
+    protected static ?string $title = 'Piezas';
 
     public function getSubheading(): string
     {
-        return 'Las partes con las que se arma cada caneca o bidón: envases, tapas, accesorios, etiquetas y sellos. Defínalas aquí y combínelas en "Armados de canecas", donde se dice para qué tipo de cliente es cada combinación.';
+        return 'El catálogo de donde se eligen las partes de cada envase: canecas y bidones, tapas, accesorios, etiquetas y sellos. Agregue aquí las que falten y combínelas en "Gestión de envases".';
     }
 
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('armados')
-                ->label('Ver armados')
-                ->icon(Heroicon::OutlinedPuzzlePiece)
+            Action::make('back')
+                ->label('Regresar a los envases')
                 ->color('gray')
                 ->url(ArmadoResource::getUrl()),
-            Action::make('crearArmado')
-                ->label('Crear armado')
-                ->icon(Heroicon::OutlinedPlusCircle)
-                ->color('gray')
-                ->tooltip('Para una terminación de código que todavía no existe, como 011')
-                ->url(ArmadoResource::urlCrear()),
             CreateAction::make()
-                ->label('Agregar componente')
-                ->modalHeading('Agregar componente'),
+                ->label('Agregar pieza')
+                ->modalHeading('Agregar pieza'),
         ];
     }
 
@@ -52,7 +44,7 @@ class ManageComponentes extends ManageRecords
         $totales = Componente::query()->toBase()->selectRaw('tipo, count(*) as total')->groupBy('tipo')->pluck('total', 'tipo');
 
         return [
-            self::TODOS => Tab::make('Todos')->badge($totales->sum()),
+            self::TODOS => Tab::make('Todas')->badge($totales->sum()),
             ...TipoComponente::ordenados()->mapWithKeys(fn (TipoComponente $tipo): array => [
                 $tipo->slug => Tab::make($tipo->plural)
                     ->badge($totales->get($tipo->slug, 0))
@@ -61,7 +53,7 @@ class ManageComponentes extends ManageRecords
         ];
     }
 
-    /** El de la pestaña abierta, o null en "Todos". */
+    /** El de la pestaña abierta, o null en "Todas". */
     public function tipoElegido(): ?string
     {
         return blank($this->activeTab) || $this->activeTab === self::TODOS ? null : $this->activeTab;

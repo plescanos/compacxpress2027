@@ -78,7 +78,7 @@ class SkusTable
                     ))
                     ->toggleable(),
                 TextColumn::make('armado')
-                    ->label('Armado')
+                    ->label('Envase')
                     ->description(fn (Sku $record): ?string => $record->datosArmado?->descripcion())
                     ->placeholder('—')
                     ->sortable()
@@ -130,7 +130,7 @@ class SkusTable
                     ->label('Presentación')
                     ->options(fn (): array => Catalogo::opciones('presentacion')),
                 SelectFilter::make('armado')
-                    ->label('Armado de la caneca')
+                    ->label('Envase')
                     ->options(fn (): array => Armado::opciones()),
                 SelectFilter::make('para')
                     ->label('Para quién')

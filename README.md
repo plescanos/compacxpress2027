@@ -67,7 +67,7 @@ Una **lista de productos** dice qué SKU se venden a los clientes que la compart
 Un SKU es lo que se vende, sea un solo producto o varios juntos: no hay tipos, y lo que trae se escribe en su descripción. Se administran en `/admin/skus`: `productos.ver` permite consultarlos y `productos.gestionar`, crearlos y editarlos. No se borran, se desactivan.
 
 - El precio y el peso se leen con `Sku::precioConIva()`, `precioSinIva()` y `peso()`, no de las columnas: si el precio es por kilo o litro, se multiplica por el contenido del envase.
-- Dos SKU pueden llamarse igual solo si los distingue la presentación, el peso, la venta a granel, la marca, el armado de la caneca o cualquier característica (`App\Support\Diferencial`). El código nunca se repite.
+- Dos SKU pueden llamarse igual solo si los distingue la presentación, el peso, la venta a granel, la marca, el envase de la caneca o cualquier característica (`App\Support\Diferencial`). El código nunca se repite.
 - El peso va en kilos. `App\Support\PesoSku` lo propone desde el contenido o la presentación con la regla de la fábrica (1 litro = 1 kilo, 1 galón = 3.785 kg), igual para todos los líquidos. Un peso ya escrito o importado no se cambia. De ahí sale el volumen para el flete, que devuelven `Sku::peso()` y cada presentación: 1 hasta un galón y los kilos reales de ahí en adelante.
 - `factor_flete` multiplica el flete de cada SKU: 1 es el normal y 0 no paga. Es el `mod_pvp` del extranet antiguo. El precio al consumidor sale de `App\Support\PrecioConsumidor`: PVP con IVA + volumen × flete por kilo del cliente × factor. Es el valor inicial: cada lista de productos o cliente puede tener otro.
 - El IVA se guarda como `general` o `cero`. El porcentaje general está en `config/skus.php` (`IVA_GENERAL` en `.env`).
@@ -95,22 +95,21 @@ php artisan skus:cargar ~/Downloads/productos --fotos=/ruta/images/pc/productos
 
 ### Gestión de envases
 
-En `/admin/envases` (`productos.gestionar`) está el catálogo de partes: envases, tapas, accesorios, etiquetas del envase y sellos. Sus clases también se amplían, en `/admin/tipos-de-componente`: al crear una aparecen solos su pestaña, su campo y su columna en los armados.
+Un envase es una combinación de piezas, y su número es la terminación del código del SKU: `C-DA09-004` es marca Compac (C), desinfectante antibacterial (DA), producto 09, en el envase 004. El 001 es caneca blanca de 20 kg + tapa + etiqueta comercial + sello rojo.
 
-- Tablas: `tipos_componente` (el slug no cambia), `componentes` y `armado_componente`. El único tipo que el código conoce es `envase` (`TipoComponente::ENVASE`), que tiene capacidad y no se borra.
-- Un componente que algún armado lleva no se borra: se desactiva, y deja de ofrecerse sin salir de los armados que ya lo llevan.
-- Los códigos (`C2`, `T5`, `E1`) son los del cartel de la fábrica. El respirador y el accesorio de la tapa son accesorios sueltos, así que la C3 y la T4 del cartel son la C2 y la T5 con su accesorio.
+En pantalla se llama **envase**; en el código, `Armado` (tabla `armados`), y sus piezas, `Componente`.
 
-### Armados de canecas
-
-Los tres últimos números del código de una caneca dicen cómo se arma (007 en `G-DA05-007`). Cada armado se edita en `/admin/armados` (`productos.gestionar`): qué partes lleva, del catálogo de envases, y para qué tipos de cliente es la combinación. Para guardar datos y partes juntos use `Armado::guardarCon()`, que lo anota una sola vez en el historial. Las reglas están en la tabla `armados`, no en el código.
-
+- `/admin/envases` (`productos.gestionar`): qué piezas lleva cada envase y para qué tipos de cliente es la combinación. Para guardar datos y piezas juntos use `Armado::guardarCon()`, que lo anota una sola vez en el historial.
+- `/admin/piezas`: el catálogo de donde se eligen, con canecas y bidones, tapas, accesorios, etiquetas y sellos. `/admin/tipos-de-pieza` amplía sus clases: al crear una aparecen solos su pestaña, y su campo y su columna en los envases.
+- Tablas: `tipos_componente` (el slug no cambia), `componentes` y `armado_componente`. El único tipo que el código conoce es el de slug `envase` (`TipoComponente::ENVASE`), la caneca o bidón, que tiene capacidad y no se borra.
+- Una pieza que algún envase lleva no se borra: se desactiva, y deja de ofrecerse sin salir de los envases que ya la llevan.
+- Los códigos de las piezas (`C2`, `T5`, `E1`) son los del cartel de la fábrica. El respirador y el accesorio de la tapa son accesorios sueltos, así que la C3 y la T4 del cartel son la C2 y la T5 con su accesorio.
 - El SKU guarda la terminación en `skus.armado`. `Armado::proponer()` la llena al crearlo o cargarlo, y solo si el nombre parece de caneca: `C-DP-004` es un perfume. En el formulario se puede corregir. La terminación de un armado no cambia después de creada, y solo se borra si ningún SKU la usa.
 - **Para quién es**: `Sku::tiposDeCliente()` devuelve los tipos propios del SKU (`skus.tipos_cliente`, la excepción) o, si no tiene, los de su armado. Vacío es para todos.
 - Si un cliente tiene un producto que no es para su tipo, `Sku::avisoPara()` lo señala en su pantalla y en su lista de productos. Solo avisa: no lo quita ni lo oculta.
 - **Excepción de un cliente**: en su pantalla de Productos, "Permitir solo a este cliente" acepta un producto que no es para su tipo, con un motivo opcional, y deja de avisar solo para él (`cliente_sku.permitido`, `Cliente::permitirProductos()`). En la lista de productos el aviso se apaga cuando se permitió a todos los clientes que la usan.
 - `armados.por_confirmar` marca un "para quién" de relleno. Solo lo ve IT; los demás leen "Por definir" y no reciben avisos por él. Al inicio solo está confirmado el 004, para franquiciados.
-- **Historial** (`/admin/armados/historial`, tabla `cambios_armados`): quién cambió un componente, un tipo, un armado o la excepción de un SKU o de un cliente, con su cargo, la fecha, el valor anterior y el nuevo. Lo anota el trait `RegistraCambiosDeArmado` desde los modelos, así que incluye cargas y consola. Un cambio hecho con una consulta directa (`query()->update()`) no pasa por ahí: use el modelo.
+- **Historial** (`/admin/envases/historial`, tabla `cambios_armados`): quién cambió un envase, una pieza, un tipo o la excepción de un SKU o de un cliente, con su cargo, la fecha, el valor anterior y el nuevo. Lo anota el trait `RegistraCambiosDeArmado` desde los modelos, así que incluye cargas y consola. Un cambio hecho con una consulta directa (`query()->update()`) no pasa por ahí: use el modelo.
 
 ## Instalación local
 

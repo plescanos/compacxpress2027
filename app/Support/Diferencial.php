@@ -17,11 +17,11 @@ use Illuminate\Support\Str;
 final class Diferencial
 {
     /** Para decirle a la persona qué puede cambiar. */
-    public const LISTA = 'presentación, peso, a granel, marca, armado de la caneca u otra característica, como la tapa o la etiqueta del envase';
+    public const LISTA = 'presentación, peso, a granel, marca, envase de la caneca u otra característica, como la tapa o la etiqueta del envase';
 
     /** Nombre de cada dato, para decir cuál los distingue. */
     private const NOMBRES = [
-        'armado' => 'armado de la caneca',
+        'armado' => 'envase de la caneca',
         'presentacion' => 'presentación',
         'peso' => 'peso',
         'granel' => 'venta por unidad o a granel',

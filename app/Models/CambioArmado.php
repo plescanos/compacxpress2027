@@ -35,9 +35,9 @@ class CambioArmado extends Model
 
     /** @var array<string, string> tipo => nombre para mostrar */
     public const TIPOS = [
-        self::ARMADO => 'Armado',
-        self::COMPONENTE => 'Componente',
-        self::TIPO_COMPONENTE => 'Tipo de componente',
+        self::ARMADO => 'Envase',
+        self::COMPONENTE => 'Pieza',
+        self::TIPO_COMPONENTE => 'Tipo de pieza',
         self::SKU => 'SKU',
         self::CLIENTE => 'Cliente',
     ];
@@ -101,6 +101,6 @@ class CambioArmado extends Model
 
     public function titulo(): string
     {
-        return self::TIPOS[$this->tipo]." {$this->referencia} ".Str::lower($this->accion);
+        return self::TIPOS[$this->tipo]." {$this->referencia} ".($this->tipo === self::COMPONENTE ? Str::replaceLast('o', 'a', $this->accion) : $this->accion);
     }
 }

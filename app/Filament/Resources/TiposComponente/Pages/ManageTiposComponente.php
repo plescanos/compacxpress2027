@@ -10,11 +10,11 @@ class ManageTiposComponente extends ManageRecords
 {
     protected static string $resource = TipoComponenteResource::class;
 
-    protected static ?string $title = 'Tipos de componente';
+    protected static ?string $title = 'Tipos de pieza';
 
     public function getSubheading(): string
     {
-        return 'Qué clases de partes puede llevar un armado. Si crea una, como Válvula, aparece su pestaña en Gestión de envases y su campo en cada armado. Se puede borrar solo si no tiene componentes.';
+        return 'Qué clases de piezas puede llevar un envase. Si crea una, como Válvula, aparece su pestaña en Piezas y su campo en cada envase. Se puede borrar solo si no tiene piezas.';
     }
 
     protected function getHeaderActions(): array

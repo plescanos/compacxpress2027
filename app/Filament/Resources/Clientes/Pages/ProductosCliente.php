@@ -103,7 +103,7 @@ class ProductosCliente extends Page implements HasTable
                 ->visible(fn (): bool => $this->cliente()->flete_por_kilo === null),
             Aviso::make(fn (): string => ($total = $this->cuantosNoCorresponden()) === 1 ? 'Un producto no es para este tipo de cliente' : "{$total} productos no son para este tipo de cliente")
                 ->key('avisoTipo')
-                ->description('El cliente los sigue viendo. Revíselos con el filtro "No son para su tipo de cliente": si este cliente los compra por una razón particular, use "Permitir solo a este cliente"; si no, quítelos. Para cambiar la regla de todos, edite "Para quién es" en el SKU o en su armado.')
+                ->description('El cliente los sigue viendo. Revíselos con el filtro "No son para su tipo de cliente": si este cliente los compra por una razón particular, use "Permitir solo a este cliente"; si no, quítelos. Para cambiar la regla de todos, edite "Para quién es" en el SKU, o en su envase desde Gestión de envases.')
                 ->visible(fn (): bool => $this->cuantosNoCorresponden() > 0),
             EmbeddedTable::make(),
         ]);

@@ -205,7 +205,7 @@ class Sku extends Model
     public function datosDeHistorial(): array
     {
         return [
-            'Armado' => $this->armado,
+            'Envase' => $this->armado,
             'Para quién, solo este SKU' => $this->tipos_cliente === null ? null : ucfirst(self::nombresDeTipos($this->tipos_cliente)),
         ];
     }

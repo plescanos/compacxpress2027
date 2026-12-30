@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\TiposComponente;
 
+use App\Filament\Resources\Armados\ArmadoResource;
 use App\Filament\Resources\Componentes\ComponenteResource;
 use App\Filament\Resources\TiposComponente\Pages\ManageTiposComponente;
 use App\Models\TipoComponente;
@@ -19,26 +20,26 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 
-/** Clases de partes: envase, tapa, accesorio... Crear una agrega su pestaña en Gestión de envases y su campo en los armados. */
+/** Clases de piezas: caneca, tapa, accesorio... Crear una agrega su pestaña en Piezas y su campo en los envases. */
 class TipoComponenteResource extends Resource
 {
     protected static ?string $model = TipoComponente::class;
 
-    protected static ?string $slug = 'tipos-de-componente';
+    protected static ?string $slug = 'tipos-de-pieza';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedSquares2x2;
 
-    protected static ?string $navigationLabel = 'Tipos de componente';
+    protected static ?string $navigationLabel = 'Tipos de pieza';
 
-    protected static ?string $modelLabel = 'tipo de componente';
+    protected static ?string $modelLabel = 'tipo de pieza';
 
-    protected static ?string $pluralModelLabel = 'tipos de componente';
+    protected static ?string $pluralModelLabel = 'tipos de pieza';
 
     protected static ?string $recordTitleAttribute = 'nombre';
 
     protected static string|\UnitEnum|null $navigationGroup = 'Comercial';
 
-    protected static ?string $navigationParentItem = ComponenteResource::MENU;
+    protected static ?string $navigationParentItem = ArmadoResource::MENU;
 
     public static function form(Schema $schema): Schema
     {
@@ -62,17 +63,17 @@ class TipoComponenteResource extends Resource
                 ->placeholder('Válvulas')
                 ->helperText('Es el nombre de su pestaña.'),
             Toggle::make('varios')
-                ->label('Un armado puede llevar varios')
+                ->label('Un envase puede llevar varias')
                 ->rule(fn (?TipoComponente $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($record): void {
                     if (! $value && $record?->tieneArmadosConVarios()) {
-                        $fail('Hay armados que llevan más de uno. Déjelos con uno solo antes de apagarlo.');
+                        $fail('Hay envases que llevan más de una. Déjelos con una sola antes de apagarlo.');
                     }
                 })
-                ->helperText('Encendido, como en los accesorios: se eligen los que hagan falta. Apagado, como en la tapa: solo uno.')
+                ->helperText('Encendido, como en los accesorios: se eligen las que hagan falta. Apagado, como en la tapa: solo una.')
                 ->columnSpanFull(),
             Toggle::make('obligatorio')
-                ->label('Obligatorio en todo armado')
-                ->helperText('Encendido, no se puede guardar un armado sin elegir uno.')
+                ->label('Obligatorio en todo envase')
+                ->helperText('Encendido, no se puede guardar un envase sin elegir una.')
                 ->columnSpanFull(),
         ]);
     }
@@ -83,10 +84,10 @@ class TipoComponenteResource extends Resource
             ->columns([
                 TextColumn::make('nombre')->label('Nombre')->weight('bold'),
                 TextColumn::make('cuantos')
-                    ->label('En cada armado')
-                    ->state(fn (TipoComponente $record): string => ($record->varios ? 'Uno o varios' : 'Solo uno').($record->obligatorio ? ', obligatorio' : ', opcional')),
+                    ->label('En cada envase')
+                    ->state(fn (TipoComponente $record): string => ($record->varios ? 'Una o varias' : 'Solo una').($record->obligatorio ? ', obligatoria' : ', opcional')),
                 TextColumn::make('componentes_count')
-                    ->label('Componentes')
+                    ->label('Piezas')
                     ->counts('componentes')
                     ->url(fn (TipoComponente $record): string => ComponenteResource::getUrl('index', ['tab' => $record->slug]))
                     ->color('primary')
@@ -101,7 +102,7 @@ class TipoComponenteResource extends Resource
             ->recordActions([
                 EditAction::make(),
                 DeleteAction::make()
-                    ->modalDescription('Se puede borrar porque no tiene componentes.'),
+                    ->modalDescription('Se puede borrar porque no tiene piezas.'),
             ]);
     }
 

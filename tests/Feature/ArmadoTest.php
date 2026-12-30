@@ -102,9 +102,9 @@ class ArmadoTest extends TestCase
         // Al decidir para quién es, deja de ser provisional.
         $this->assertFalse($armado->por_confirmar);
         $cambio = CambioArmado::query()->sole();
-        $this->assertSame([auth()->user()->name, auth()->user()->cargo(), 'Armado 002 cambiado'], [$cambio->nombre, $cambio->cargo, $cambio->titulo()]);
+        $this->assertSame([auth()->user()->name, auth()->user()->cargo(), 'Envase 002 cambiado'], [$cambio->nombre, $cambio->cargo, $cambio->titulo()]);
         $this->assertSame([
-            'Envase: de "Caneca azul reciclada de 30 kg" a "Caneca verde"',
+            'Caneca o bidón: de "Caneca azul reciclada de 30 kg" a "Caneca verde"',
             'Para quién: de "Hotelero (provisional)" a "Corporativo y hotelero"',
         ], $cambio->textos());
 
@@ -121,7 +121,7 @@ class ArmadoTest extends TestCase
             ->assertHasNoFormErrors();
 
         $this->assertSame(['011', null], [$caneca->refresh()->armado, $otro->refresh()->armado]);
-        $this->assertSame(['Armado 011 creado', 'SKU G-BI04-011 cambiado'], CambioArmado::query()->get()->map->titulo()->sort()->values()->all());
+        $this->assertSame(['Envase 011 creado', 'SKU G-BI04-011 cambiado'], CambioArmado::query()->get()->map->titulo()->sort()->values()->all());
 
         $this->assertFalse(auth()->user()->can('delete', Armado::query()->firstWhere('terminacion', '011')));
         $this->assertTrue(auth()->user()->can('delete', Armado::query()->firstWhere('terminacion', '010')));

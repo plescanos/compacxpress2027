@@ -21,13 +21,13 @@ class HistorialArmados extends Page implements HasTable
 
     protected static string $resource = ArmadoResource::class;
 
-    protected static ?string $title = 'Historial de envases y armados';
+    protected static ?string $title = 'Historial de envases';
 
     protected static ?string $breadcrumb = 'Historial';
 
     public function getSubheading(): string
     {
-        return 'Cada cambio en los componentes y los armados, en el "para quién" de un SKU y en lo que se permite a un cliente fuera de su tipo. Se llena solo y no se puede cambiar ni borrar desde el sistema.';
+        return 'Cada cambio en los envases y sus piezas, en el "para quién" de un SKU y en lo que se permite a un cliente fuera de su tipo. Se llena solo y no se puede cambiar ni borrar desde el sistema.';
     }
 
     protected function getHeaderActions(): array

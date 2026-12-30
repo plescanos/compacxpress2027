@@ -155,9 +155,9 @@ class Armado extends Model
             ->all();
     }
 
-    /** "Caneca azul reciclada de 30 kg, tapa reciclada para caneca de 30 kg, respirador, etiqueta genérica". */
+    /** "Caneca blanca de 20 kg + tapa para caneca de 20 kg + etiqueta comercial + sello rojo de plástico". */
     public function descripcion(): string
     {
-        return Str::ucfirst($this->componentes->map(fn (Componente $parte): string => Str::lcfirst($parte->nombre))->implode(', '));
+        return Str::ucfirst($this->componentes->map(fn (Componente $parte): string => Str::lcfirst($parte->nombre))->implode(' + '));
     }
 }

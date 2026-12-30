@@ -205,16 +205,16 @@ class SkuForm
                         CampoCaracteristicas::make('caracteristicas')
                             ->columnSpanFull(),
                         Select::make('armado')
-                            ->label('Armado de la caneca')
+                            ->label('Envase')
                             ->options(fn (): array => Armado::opciones())
                             ->searchable()
                             ->live()
                             ->placeholder('No es una caneca')
-                            ->helperText('Se propone solo por los tres últimos números del código. Corríjalo si no es el que lleva.'),
+                            ->helperText('Se propone solo por los tres últimos números del código: C-DA09-004 viene en el 004. Corríjalo si no es el que lleva.'),
                         ArmadoResource::campoTipos()
                             ->label('Para quién es, solo este SKU')
                             ->live()
-                            ->placeholder(fn (Get $get): string => 'Como su armado: '.(Armado::query()->firstWhere('terminacion', $get('armado'))?->paraQuien() ?? 'todos'))
+                            ->placeholder(fn (Get $get): string => 'Como su envase: '.(Armado::query()->firstWhere('terminacion', $get('armado'))?->paraQuien() ?? 'todos'))
                             ->helperText('Opcional. Elija aquí solo si este SKU es una excepción. El sistema avisa si lo tiene un cliente de otro tipo, pero no se lo quita.'),
                         TagsInput::make('etiquetas')
                             ->label('Etiquetas para buscar')

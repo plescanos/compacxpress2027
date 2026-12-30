@@ -27,7 +27,7 @@ class TipoComponente extends Model
 {
     use RegistraCambiosDeArmado;
 
-    /** El único que el código conoce: tiene capacidad y no se borra. */
+    /** La caneca o bidón: el único tipo que el código conoce. Tiene capacidad y no se borra. */
     public const ENVASE = 'envase';
 
     protected $table = 'tipos_componente';
