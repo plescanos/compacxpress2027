@@ -8,6 +8,7 @@ use App\Enums\UserType;
 use App\Filament\Forms\CampoCiudad;
 use App\Filament\Forms\CampoCodigo;
 use App\Models\Cliente;
+use App\Models\ListaRentabilidad;
 use App\Models\User;
 use App\Support\Codigo;
 use Closure;
@@ -152,6 +153,19 @@ class ClienteForm
                             ->step(0.001)
                             ->minValue(0)
                             ->maxValue(99999.999),
+                    ]),
+                Section::make('Rentabilidad')
+                    ->description('Define a cuánto compra este cliente a la empresa.')
+                    ->visible(fn (): bool => auth()->user()->can('rentabilidad.ver'))
+                    ->schema([
+                        Select::make('lista_rentabilidad_id')
+                            ->label('Lista de rentabilidad')
+                            ->options(fn (?Cliente $record): array => ListaRentabilidad::query()->activas()
+                                ->when($record?->lista_rentabilidad_id, fn (Builder $query, int $id): Builder => $query->orWhere('id', $id))
+                                ->orderBy('nombre')->pluck('nombre', 'id')->all())
+                            ->placeholder('La general de su tipo de cliente')
+                            ->disabled(fn (): bool => auth()->user()->cannot('rentabilidad.gestionar'))
+                            ->helperText('Elija otra solo si este cliente tiene un acuerdo distinto. Los porcentajes se cambian en Gestión de rentabilidad.'),
                     ]),
                 // Datos nuevos y opcionales, separados para poder quitarlos sin tocar lo demás.
                 Section::make('Crédito (opcional)')
