@@ -131,6 +131,18 @@ class ImportLegacySkusTest extends TestCase
         $this->assertNull($sku->fotoFaltante());
     }
 
+    public function test_freight_factor_comes_from_mod_pvp(): void
+    {
+        $productos = DB::connection('legacy')->table('productos');
+        $productos->clone()->where('id', 3)->update(['mod_pvp' => 0]);
+        $productos->clone()->where('id', 4)->update(['mod_pvp' => null]);
+
+        // El vacío no pagaba flete en el sistema antiguo: queda en 1 y se avisa.
+        $this->artisan('legacy:importar-skus')->expectsOutputToContain('mod_pvp está vacío')->assertSuccessful();
+
+        $this->assertSame([1 => '1.300', 3 => '0.000', 4 => '1.000'], Sku::orderBy('legacy_id')->get()->pluck('factor_flete', 'legacy_id')->all());
+    }
+
     public function test_dry_run_saves_nothing(): void
     {
         $this->artisan('legacy:importar-skus', ['--dry-run' => true])->assertSuccessful();

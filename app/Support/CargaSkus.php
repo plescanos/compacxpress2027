@@ -43,6 +43,7 @@ final class CargaSkus
         'contenido' => '',
         'iva' => 'general',
         'peso_kg' => 1,
+        'factor_flete' => 1,
     ];
 
     /**

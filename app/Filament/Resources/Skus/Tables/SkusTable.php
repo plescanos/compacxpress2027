@@ -89,7 +89,8 @@ class SkusTable
                     ->badge(fn (Sku $record): bool => $record->peso() === null)
                     ->state(fn (Sku $record): string => ($peso = $record->peso()) === null ? 'Sin volumen' : self::numero($peso))
                     ->color(fn (Sku $record): ?string => $record->peso() === null ? 'warning' : null)
-                    ->tooltip(fn (Sku $record): ?string => $record->peso() === null ? 'Sin el volumen no se puede calcular el transporte.' : null)
+                    ->description(fn (Sku $record): ?string => self::factorFlete($record))
+                    ->tooltip(fn (Sku $record): ?string => $record->peso() === null && $record->pagaFlete() ? 'Sin el volumen no se puede calcular el transporte.' : null)
                     ->alignEnd(),
                 TextColumn::make('estado')
                     ->label('Estado')
@@ -130,6 +131,9 @@ class SkusTable
                     ->label('Volumen por revisar')
                     ->visible(fn (): bool => User::veAvisosDeIt())
                     ->query(fn (Builder $query): Builder => $query->whereIn('presentacion', Presentacion::query()->select('slug')->where('volumen_por_revisar', true))),
+                Filter::make('factor_flete')
+                    ->label('Sin flete o con factor distinto de 1')
+                    ->query(fn (Builder $query): Builder => $query->where('factor_flete', '!=', 1)),
                 Filter::make('sin_peso')
                     ->label('Solo los que no tienen volumen')
                     ->query(fn (Builder $query): Builder => $query->whereNull('peso_kg')),
@@ -206,6 +210,16 @@ class SkusTable
     public static function total(?float $valor): ?string
     {
         return $valor === null ? null : '$'.number_format($valor, 2);
+    }
+
+    /** Solo si no es el normal: así se ve por qué ese SKU suma más o menos flete. */
+    public static function factorFlete(Sku $sku): ?string
+    {
+        return match (true) {
+            ! $sku->pagaFlete() => 'No paga flete',
+            (float) $sku->factor_flete === 1.0 => null,
+            default => 'Factor '.self::numero((float) $sku->factor_flete),
+        };
     }
 
     /** Sin ceros de más: 1.500 → 1.5. */

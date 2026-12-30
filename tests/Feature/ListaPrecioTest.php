@@ -77,6 +77,34 @@ class ListaPrecioTest extends TestCase
         $this->assertSame(33.0, PrecioConsumidor::total(Sku::factory()->make(['pvp' => 1.5, 'precio_por' => 'kilo', 'contenido' => 20, 'peso_kg' => 20]), $franquiciado));
     }
 
+    public function test_freight_factor_multiplies_the_freight_and_zero_removes_it(): void
+    {
+        $franquiciado = $this->franquiciado(0.15);
+        $precio = fn (array $datos, ?Cliente $cliente): ?float => PrecioConsumidor::total(Sku::factory()->make(['pvp' => 30, 'peso_kg' => 20, ...$datos]), $cliente);
+
+        $this->assertSame(33.0, $precio([], $franquiciado));
+        $this->assertSame(31.5, $precio(['factor_flete' => 0.5], $franquiciado));
+        $this->assertSame(36.0, $precio(['factor_flete' => 2], $franquiciado));
+        $this->assertSame(30.0, $precio(['factor_flete' => 0], $franquiciado));
+
+        // Sin flete, el precio no depende del volumen ni del franquiciado.
+        $sinFlete = Sku::factory()->make(['pvp' => 30, 'peso_kg' => null, 'factor_flete' => 0]);
+        $this->assertSame(30.0, PrecioConsumidor::total($sinFlete, $this->franquiciado(null)));
+        $this->assertNull(PrecioConsumidor::loQueFalta($sinFlete, null));
+    }
+
+    public function test_list_says_which_skus_do_not_pay_the_normal_freight(): void
+    {
+        $lista = ListaPrecio::factory()->create();
+        $this->franquiciado(0.15);
+        $lista->skus()->attach(Sku::factory()->create(['pvp' => 30, 'peso_kg' => 20]));
+        $this->precios($lista)->assertDontSee('No paga flete');
+
+        $lista->skus()->attach(Sku::factory()->create(['pvp' => 40, 'peso_kg' => 20, 'factor_flete' => 0]));
+        $lista->skus()->attach(Sku::factory()->create(['pvp' => 50, 'peso_kg' => 20, 'factor_flete' => 1.5]));
+        $this->precios($lista)->assertSee(['No paga flete', '$40.00', 'Factor 1.5', '$54.50']);
+    }
+
     public function test_price_is_not_shown_while_something_is_missing(): void
     {
         $sinFlete = $this->franquiciado(null);

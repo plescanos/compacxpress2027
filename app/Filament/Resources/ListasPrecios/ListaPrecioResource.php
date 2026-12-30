@@ -58,7 +58,7 @@ class ListaPrecioResource extends Resource
         return $schema->columns(1)->components([
             ...self::avisos(),
             Section::make('Datos de la lista')
-                ->description('Para el consumidor final, el que compra a los franquiciados. Precio final = PVP con IVA + (volumen del SKU × flete por kilo del franquiciado). Por ejemplo: $32.00 + (20 × $0.15) = $35.00.')
+                ->description('Para el consumidor final, el que compra a los franquiciados. Precio final = PVP con IVA + (volumen del SKU × flete por kilo del franquiciado). Por ejemplo: $32.00 + (20 × $0.15) = $35.00. Si el SKU tiene un factor de flete distinto de 1, el flete se multiplica por él; con 0 no paga flete.')
                 ->columns(2)
                 ->schema([
                     TextInput::make('nombre')

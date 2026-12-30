@@ -282,6 +282,17 @@ class SkuForm
                             ->required(fn (string $operation): bool => $operation === 'create')
                             ->live(debounce: 500)
                             ->helperText('El flete por kilo se multiplica por este número. Se propone solo: de un galón para abajo es 1; si trae más, son sus kilos (1 litro = 1 kilo). Puede cambiarlo.'),
+                        TextInput::make('factor_flete')
+                            ->label('Factor de flete')
+                            ->numeric()
+                            ->step(0.001)
+                            ->minValue(0)
+                            ->maxValue(Sku::FACTOR_FLETE_MAXIMO)
+                            ->default(1)
+                            ->required()
+                            ->live(debounce: 500)
+                            ->formatStateUsing(fn (mixed $state): mixed => is_numeric($state) ? (float) $state : $state)
+                            ->helperText('Cuánto del flete paga este SKU: 1 es el flete normal, 0 es sin flete, 0.5 es la mitad y 2 es el doble. Se aplica en las listas de precios.'),
                         Aviso::make('Falta el precio')
                             ->key('avisoPrecio')
                             ->description('Este SKU no se podrá vender hasta que tenga un PVP. Escríbalo arriba, con el IVA incluido.')
@@ -291,7 +302,7 @@ class SkuForm
                             ->description(fn (Get $get): string => 'Sin el volumen, el sistema no podrá sumar el flete. '.(($peso = self::pesoPropuesto($get)) === null
                                 ? 'Escríbalo arriba.'
                                 : 'Por lo que trae sería '.SkusTable::numero($peso).'. Si es correcto, úselo; si no, escríbalo arriba.'))
-                            ->visible(fn (Get $get, string $operation): bool => $operation === 'edit' && self::faltaPeso($get))
+                            ->visible(fn (Get $get, string $operation): bool => $operation === 'edit' && self::faltaPeso($get) && ! self::sinFlete($get))
                             ->actions([
                                 Action::make('usarPesoPropuesto')
                                     ->label(fn (Get $get): string => 'Usar '.SkusTable::numero((float) self::pesoPropuesto($get)))
@@ -339,6 +350,12 @@ class SkuForm
     private static function faltaPeso(Get $get): bool
     {
         return blank($get('peso_kg'));
+    }
+
+    /** Con factor 0 no se suma flete, así que no hace falta el volumen. */
+    private static function sinFlete(Get $get): bool
+    {
+        return is_numeric($get('factor_flete')) && (float) $get('factor_flete') === 0.0;
     }
 
     /** @return array{0: ?string, 1: PrecioPor, 2: ?float} */

@@ -142,7 +142,7 @@ class CargarSkusPageTest extends TestCase
 
     public function test_only_it_sees_what_is_pending_to_confirm(): void
     {
-        $archivos = fn (): array => ['archivos' => [$this->csv('productos.csv', "codigo,nombre,subcategoria_id\nA-1,Sellado,9\nA-2,Gorra,21\n")]];
+        $archivos = fn (): array => ['archivos' => [$this->csv('productos.csv', "codigo,nombre,subcategoria_id,mod_pvp\nA-1,Sellado,9,1\nA-2,Gorra,21,\n")]];
         $superusuario = User::factory()->superusuario()->create();
 
         foreach ([[$this->empleado('gerente'), false], [$superusuario, false], [$this->empleado('it'), true]] as [$usuario, $ve]) {
@@ -155,6 +155,7 @@ class CargarSkusPageTest extends TestCase
                 $ve ? $pantalla->assertSee('Volumen por revisar') : $pantalla->assertDontSee('Volumen por revisar');
             }
             $this->assertSame($ve, isset($carga->get('resultado')['volumenesPorRevisar']));
+            $ve ? $carga->assertSee('Factor de flete por revisar') : $carga->assertDontSee('mod_pvp');
             $this->assertSame($ve, $carga->get('resultado')['etiquetadas'] !== []);
         }
     }
@@ -293,7 +294,7 @@ class CargarSkusPageTest extends TestCase
 
         [$excel, $filas] = $this->corregirObservaciones($productos, [
             2 => ['volumen_nuevo' => '1'],
-            3 => ['categoria_nueva' => 'Cocina', 'pvp_nuevo' => '11,5', 'iva_nuevo' => 'cero', 'estado_nuevo' => 'activo', 'volumen_nuevo' => '20', 'grupo_nuevo' => 'Pisos', 'etiquetas_nuevas' => 'Hotel, Promoción'],
+            3 => ['categoria_nueva' => 'Cocina', 'pvp_nuevo' => '11,5', 'iva_nuevo' => 'cero', 'estado_nuevo' => 'activo', 'volumen_nuevo' => '20', 'factor_de_flete_nuevo' => '0', 'grupo_nuevo' => 'Pisos', 'etiquetas_nuevas' => 'Hotel, Promoción'],
             4 => ['pvp_nuevo' => '12', 'volumen_nuevo' => '1'],
             5 => ['codigo_nuevo' => 'a-4'],
             6 => ['contenido_nuevo' => '20', 'precio_por_nuevo' => 'litro'],
@@ -318,6 +319,7 @@ class CargarSkusPageTest extends TestCase
 
         $cera = Sku::where('codigo', 'A-2')->sole();
         $this->assertSame([11.5, 11.5, 'activo', 'Pisos', 20.0], [$cera->precioConIva(), $cera->precioSinIva(), $cera->estado->value, $cera->grupo, $cera->peso()]);
+        $this->assertFalse($cera->pagaFlete());
         $this->assertSame(['hotel', 'promocion'], $cera->etiquetas->pluck('slug')->all());
         $this->assertSame([40.0, 1.0], [Sku::where('codigo', 'A-5')->sole()->precioConIva(), Sku::where('codigo', 'A-1')->sole()->peso()]);
         $this->assertSame('GEL', Sku::where('codigo', 'A-4')->sole()->nombre);

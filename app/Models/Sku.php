@@ -37,13 +37,14 @@ use Illuminate\Support\Str;
  * @property ?string $contenido
  * @property TarifaIva $iva
  * @property ?string $peso_kg
+ * @property string $factor_flete multiplica el flete: 0 no paga, 1 normal
  * @property ?string $foto
  * @property ?string $foto_archivo nombre del archivo que trajo la carga
  * @property ?list<array{nombre: string, valor: string}> $caracteristicas
  */
 #[Fillable([
     'codigo', 'nombre', 'descripcion', 'estado', 'categoria', 'presentacion', 'marca', 'grupo', 'caracteristicas',
-    'pvp', 'precio_por', 'contenido', 'iva', 'peso_kg', 'foto', 'foto_archivo', 'legacy_id',
+    'pvp', 'precio_por', 'contenido', 'iva', 'peso_kg', 'factor_flete', 'foto', 'foto_archivo', 'legacy_id',
 ])]
 class Sku extends Model
 {
@@ -53,12 +54,16 @@ class Sku extends Model
     /** Disco de las fotos (storage/app/public). */
     public const DISCO_FOTOS = 'public';
 
+    /** El mayor factor de flete que cabe en la columna. */
+    public const FACTOR_FLETE_MAXIMO = 999.999;
+
     protected $table = 'skus';
 
     protected $attributes = [
         'estado' => 'activo',
         'precio_por' => 'unidad',
         'iva' => 'general',
+        'factor_flete' => 1,
     ];
 
     protected function casts(): array
@@ -70,6 +75,7 @@ class Sku extends Model
             'pvp' => 'decimal:3',
             'contenido' => 'decimal:3',
             'peso_kg' => 'decimal:3',
+            'factor_flete' => 'decimal:3',
             'caracteristicas' => 'json:unicode',
         ];
     }
@@ -265,6 +271,12 @@ class Sku extends Model
     public function peso(): ?float
     {
         return PesoSku::volumen($this->peso_kg === null ? null : (float) $this->peso_kg);
+    }
+
+    /** Con factor 0 el SKU no paga flete: su precio es solo el PVP. */
+    public function pagaFlete(): bool
+    {
+        return (float) $this->factor_flete > 0;
     }
 
     /** Null si no tiene foto o el archivo no está. */

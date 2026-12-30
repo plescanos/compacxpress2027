@@ -84,6 +84,7 @@ class SkusRelationManager extends RelationManager
                 TextColumn::make('flete')
                     ->label('Flete')
                     ->state(fn (Sku $record): ?string => SkusTable::dinero(PrecioConsumidor::flete($record, $this->franquiciado())))
+                    ->description(fn (Sku $record): ?string => SkusTable::factorFlete($record))
                     ->placeholder('—')
                     ->visible(fn (): bool => ! $this->isReadOnly())
                     ->alignEnd(),

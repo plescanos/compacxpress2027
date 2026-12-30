@@ -51,7 +51,7 @@ En `/admin/users`, con un permiso para cada botón (`usuarios.respaldar_clientes
 - **Actualizar** recibe ese archivo modificado, muestra cada cambio (antes y después) y guarda solo al confirmar (`App\Support\ActualizacionClientes`). Busca al cliente por `id_cliente` o, si falta, por `codigo`. No crea clientes; los que no vienen en el archivo y las celdas vacías no cambian nada. Una fila con algún error no se guarda; las demás sí.
 - **Ver registro** (`registros_clientes`) guarda quién lo hizo, con el nombre y el cargo (sus roles) de ese momento, la fecha y la hora. Lo ve quien tiene alguno de los dos permisos.
 
-La portada de `/portal` muestra los accesos del cliente. Se definen en `App\Filament\Portal\Pages\Inicio::accesos()`: el que no tiene `url` aparece como "Próximamente".
+La portada de `/portal` muestra los accesos del cliente. Se definen en `App\Filament\Portal\Pages\Inicio::accesos()`: el que no tiene `url` aparece como "Próximamente". El franquiciado ve además `/portal/lista-de-precios`: el precio final para sus clientes, con su propio flete, de la lista activa de su ciudad (`ListaPrecio::paraCiudad()`).
 
 ## SKU
 
@@ -60,6 +60,7 @@ Un SKU es lo que se vende, sea un solo producto o varios juntos: no hay tipos, y
 - El precio y el peso se leen con `Sku::precioConIva()`, `precioSinIva()` y `peso()`, no de las columnas: si el precio es por kilo o litro, se multiplica por el contenido del envase.
 - Dos SKU pueden llamarse igual solo si los distingue la presentación, el peso, la venta a granel, la marca o cualquier característica (`App\Support\Diferencial`). El código nunca se repite.
 - El peso va en kilos. `App\Support\PesoSku` lo propone desde el contenido o la presentación con la regla de la fábrica (1 litro = 1 kilo, 1 galón = 3.785 kg), igual para todos los líquidos. Un peso ya escrito o importado no se cambia. De ahí sale el volumen para el flete, que devuelven `Sku::peso()` y cada presentación: 1 hasta un galón y los kilos reales de ahí en adelante.
+- `factor_flete` multiplica el flete de cada SKU: 1 es el normal y 0 no paga. Es el `mod_pvp` del extranet antiguo. El precio al consumidor sale de `App\Support\PrecioConsumidor`: PVP con IVA + volumen × flete por kilo del franquiciado × factor.
 - El IVA se guarda como `general` o `cero`. El porcentaje general está en `config/skus.php` (`IVA_GENERAL` en `.env`).
 - Categorías y presentaciones tienen tabla, porque llevan orden, color o contenido, y se editan en `/admin/categorias` y `/admin/presentaciones`. El SKU guarda su slug (`cuidado_corporal`), que no cambia aunque se les cambie el nombre, y solo se borran si ningún SKU las usa. Su `orden` es el de los filtros y el de la lista de SKU (`Sku::ordenados()`). Marca y grupo son texto. El formulario sugiere las que hay y permite agregar otras.
 - Un SKU puede tener varias etiquetas (`Sku::etiquetas()`, `Sku::conEtiqueta('promocion')`) para buscar y filtrar. Se crean al escribirlas y se sugieren mientras algún SKU las use.
@@ -75,10 +76,10 @@ php artisan skus:cargar ~/Downloads/productos --fotos=/ruta/images/pc/productos
 ```
 
 - Recibe un `.csv`, un `.xlsx` o una carpeta con `productos.csv` y las tablas antiguas `categoria_productos`, `subcategoria_productos`, `marca`, `status_producto`, `grupo_sku` y `peso_sku`, con las que convierte los ids en palabras.
-- Acepta las columnas de la tabla `productos` o nombres sencillos: `codigo`, `nombre`, `descripcion`, `categoria`, `presentacion`, `marca`, `grupo`, `caracteristicas` (`Tapa: Normal; Color: Rojo`), `estado`, `pvp` (con IVA incluido; si viene sin IVA, `precio_sin_iva`), `precio_por`, `contenido`, `iva`, `peso_kg` (o `volumen`), `foto`, `etiquetas` (varias, separadas por coma).
+- Acepta las columnas de la tabla `productos` o nombres sencillos: `codigo`, `nombre`, `descripcion`, `categoria`, `presentacion`, `marca`, `grupo`, `caracteristicas` (`Tapa: Normal; Color: Rojo`), `estado`, `pvp` (con IVA incluido; si viene sin IVA, `precio_sin_iva`), `precio_por`, `contenido`, `iva`, `peso_kg` (o `volumen`), `factor_flete`, `foto`, `etiquetas` (varias, separadas por coma).
 - Repetirla actualiza por id antiguo o por código, sin duplicar. Una columna ausente o una celda vacía no cambia el SKU.
 - Las filas con error (sin código, código repetido, precio no válido) se listan y no se guardan; las demás sí.
-- En la tabla antigua, el precio sale de `pvp_sku_base`, por envase completo y con IVA. `precio_unit_base`, `factor_precio` y `mod_pvp` eran del cálculo antiguo y se ignoran. Un SKU sin precio, o con `pvp_sku_base` en 0, se guarda sin precio y la carga dice cuántos son.
+- En la tabla antigua, el precio sale de `pvp_sku_base`, por envase completo y con IVA. `mod_pvp` es el factor de flete; si está vacío, el SKU queda con el que tenía (1 si es nuevo) y se lista para revisar, porque en el sistema antiguo eso era no pagar flete. `precio_unit_base` y `factor_precio` eran del cálculo antiguo y se ignoran. Un SKU sin precio, o con `pvp_sku_base` en 0, se guarda sin precio y la carga dice cuántos son.
 - Las presentaciones con `volumen_por_revisar` se listan aparte al cargar hasta que se confirme su volumen en `/admin/presentaciones`. Los datos por confirmar y avisos técnicos solo se muestran al rol IT: use `User::veAvisosDeIt()`.
 - Las subcategorías que no son una presentación (`subcategorias_sin_tamano` en `config/legacy.php`: Promoción, Envases, Varios...) pasan a ser etiquetas.
 - Para leer directo de la base antigua (un volcado SQL cargado en la conexión `legacy`): `php artisan legacy:importar-skus [--dry-run] [--fotos=...]`, con las mismas reglas.

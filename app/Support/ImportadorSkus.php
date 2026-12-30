@@ -20,7 +20,8 @@ use Illuminate\Support\Str;
  * - Una columna que no viene, o una celda vacía, no cambia lo que el SKU ya tiene.
  * - El precio es el PVP, con IVA incluido. En la tabla antigua sale de pvp_sku_base, que es por envase completo.
  * - Si viene sin IVA (precio_sin_iva, o precio_base de la primera plantilla), se le suma.
- * - No usa precio_unit_base, factor_precio ni mod_pvp: eran del cálculo antiguo. Si vienen, se ignoran.
+ * - El factor de flete sale de factor_flete o, en la tabla antigua, de mod_pvp: 0 no paga flete y 1 paga el normal.
+ * - No usa precio_unit_base ni factor_precio: eran del cálculo antiguo. Si vienen, se ignoran.
  * - Una fila con error no se guarda; las demás sí.
  */
 final class ImportadorSkus
@@ -44,6 +45,7 @@ final class ImportadorSkus
         'iva' => ['iva', 'iva_prod'],
         'precio_antiguo' => ['pvp_sku_base'],
         'peso_kg' => ['peso_kg', 'peso', 'volumen'],
+        'factor_flete' => ['factor_flete', 'mod_pvp'],
         'etiquetas' => ['etiquetas', 'etiqueta'],
         'foto' => ['foto', 'img_file'],
     ];
@@ -65,6 +67,9 @@ final class ImportadorSkus
 
     /** @var list<array{0: int|string, 1: string, 2: string}> SKU con un volumen por confirmar; en pantalla, solo para IT */
     public array $volumenesPorRevisar = [];
+
+    /** @var list<array{0: int|string, 1: string, 2: string}> SKU con mod_pvp vacío en la tabla antigua; en pantalla, solo para IT */
+    public array $fletesPorRevisar = [];
 
     /** @var array<string, int> subcategorías antiguas que no son un tamaño y pasan a etiqueta => SKU que las tenían */
     public array $etiquetadas = [];
@@ -323,7 +328,7 @@ final class ImportadorSkus
         ];
     }
 
-    /** @return array{sku_id: ?int, codigo: ?string, nombre: ?string, categoria: ?string, presentacion: ?string, volumen: ?float, pvp: ?float, iva: string, estado: string, marca: ?string, caracteristicas: string, diferencial: array<string, mixed>} */
+    /** @return array{sku_id: ?int, codigo: ?string, nombre: ?string, categoria: ?string, presentacion: ?string, volumen: ?float, paga_flete: bool, pvp: ?float, iva: string, estado: string, marca: ?string, caracteristicas: string, diferencial: array<string, mixed>} */
     public static function resumen(Sku $sku): array
     {
         return [
@@ -333,6 +338,7 @@ final class ImportadorSkus
             'categoria' => Catalogo::nombre('categoria', $sku->categoria),
             'presentacion' => Catalogo::nombre('presentacion', $sku->presentacion),
             'volumen' => $sku->peso(),
+            'paga_flete' => $sku->pagaFlete(),
             'pvp' => $sku->precioConIva(),
             'iva' => $sku->iva->value,
             'estado' => $sku->estado->value,
@@ -435,6 +441,11 @@ final class ImportadorSkus
             $this->volumenesPorRevisar[] = [$numero, $sku->codigo, "\"{$sku->datosPresentacion->nombre}\" tenía 1 en la tabla antigua, pero trae más. Quedó {$volumen}."];
         }
 
+        // En la fórmula antigua, un mod_pvp vacío contaba como 0: ese producto no pagaba flete. Aquí no se cambia solo, se avisa.
+        if (array_key_exists('mod_pvp', $fila) && $dato('factor_flete') === null && $sku->pagaFlete()) {
+            $this->fletesPorRevisar[] = [$numero, $sku->codigo, 'mod_pvp está vacío: en el extranet antiguo no sumaba flete. Quedó con factor '.(float) $sku->factor_flete.'.'];
+        }
+
         $fotoNueva = $this->copiarFoto($numero, $sku, $dato('foto'));
 
         $this->totales[match (true) {
@@ -521,6 +532,7 @@ final class ImportadorSkus
             'contenido' => $contenido,
             'iva' => $iva,
             'peso_kg' => $this->peso($numero, $codigo, $fila),
+            'factor_flete' => $this->factorFlete($fila),
             'foto_archivo' => $dato('foto') === null ? null : basename($dato('foto')),
         ], fn (mixed $valor): bool => $valor !== null)];
     }
@@ -707,6 +719,22 @@ final class ImportadorSkus
         }
 
         return $peso > 0 ? $peso : null;
+    }
+
+    /**
+     * Null si la fila no lo trae. El 0 sí cuenta: es un SKU que no paga flete.
+     *
+     * @param  array<string, mixed>  $fila
+     */
+    private function factorFlete(array $fila): ?float
+    {
+        $factor = $this->numero($fila, 'factor_flete', 'factor de flete');
+
+        if ($factor > Sku::FACTOR_FLETE_MAXIMO) {
+            throw new FilaInvalida('El factor de flete no puede pasar de '.Sku::FACTOR_FLETE_MAXIMO.'.');
+        }
+
+        return $factor;
     }
 
     /** @param  array<string, mixed>  $fila */
