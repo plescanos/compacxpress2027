@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Componentes;
 
+use App\Filament\Resources\Armados\ArmadoResource;
 use App\Filament\Resources\Componentes\Pages\ManageComponentes;
 use App\Filament\Resources\Skus\Tables\SkusTable;
 use App\Models\Componente;
@@ -28,6 +29,8 @@ use Illuminate\Database\Eloquent\Model;
 class ComponenteResource extends Resource
 {
     public const MENU = 'Gestión de envases';
+
+    private const SIN_ARMADOS = 'Ninguno: elegirlo en un armado';
 
     protected static ?string $model = Componente::class;
 
@@ -125,6 +128,7 @@ class ComponenteResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->description('"Armados que lo llevan" se llena sola: son los tres últimos números del código del SKU (007 en G-DA05-007). Toque un número para abrir ese armado y cambiar sus partes. Para uno que no existe, como 011, use "Crear armado".')
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['datosTipo', 'armados']))
             ->columns([
                 TextColumn::make('nombre')
@@ -146,8 +150,13 @@ class ComponenteResource extends Resource
                     ->visible(fn (ManageComponentes $livewire): bool => in_array($livewire->tipoElegido(), [null, TipoComponente::ENVASE], true)),
                 TextColumn::make('usos')
                     ->label('Armados que lo llevan')
-                    ->state(fn (Componente $record): ?string => $record->armados->pluck('terminacion')->implode(', ') ?: null)
-                    ->placeholder('Ninguno')
+                    ->headerTooltip('Se llena sola. Son los tres últimos números del código del SKU: 007 en G-DA05-007.')
+                    ->state(fn (Componente $record): array => $record->armados->pluck('terminacion')->all() ?: [self::SIN_ARMADOS])
+                    // Con $state en la función, cada número lleva su propio enlace.
+                    ->url(fn (Componente $record, string $state): string => $state === self::SIN_ARMADOS
+                        ? ArmadoResource::getUrl()
+                        : ArmadoResource::urlEditar($record->armados->firstWhere('terminacion', $state)))
+                    ->color('primary')
                     ->wrap(),
                 TextColumn::make('estado')
                     ->label('Estado')

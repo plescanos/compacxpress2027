@@ -34,6 +34,12 @@ class ManageComponentes extends ManageRecords
                 ->icon(Heroicon::OutlinedPuzzlePiece)
                 ->color('gray')
                 ->url(ArmadoResource::getUrl()),
+            Action::make('crearArmado')
+                ->label('Crear armado')
+                ->icon(Heroicon::OutlinedPlusCircle)
+                ->color('gray')
+                ->tooltip('Para una terminación de código que todavía no existe, como 011')
+                ->url(ArmadoResource::urlCrear()),
             CreateAction::make()
                 ->label('Agregar componente')
                 ->modalHeading('Agregar componente'),

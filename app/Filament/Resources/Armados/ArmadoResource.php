@@ -160,6 +160,18 @@ class ArmadoResource extends Resource
             ->createOptionUsing(fn (array $data): int => Componente::query()->create([...$data, 'tipo' => $tipo->slug])->id);
     }
 
+    /** La pantalla de armados con el formulario de este ya abierto. */
+    public static function urlEditar(Armado $armado): string
+    {
+        return self::getUrl('index', ['tableAction' => 'edit', 'tableActionRecord' => $armado->getKey()]);
+    }
+
+    /** La pantalla de armados con el formulario de uno nuevo ya abierto. */
+    public static function urlCrear(): string
+    {
+        return self::getUrl('index', ['action' => 'create']);
+    }
+
     public static function getPages(): array
     {
         return [

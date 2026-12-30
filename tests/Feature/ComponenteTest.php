@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\Armados\ArmadoResource;
 use App\Filament\Resources\Armados\Pages\ManageArmados;
 use App\Filament\Resources\Clientes\Pages\ProductosCliente;
 use App\Filament\Resources\Componentes\ComponenteResource;
@@ -155,6 +156,22 @@ class ComponenteTest extends TestCase
             ->callMountedAction()
             ->assertHasFormErrors(['partes.tapa']);
         $this->assertTrue($this->armado('001')->componentes->contains($usada));
+    }
+
+    public function test_each_build_number_opens_that_build(): void
+    {
+        $armado = $this->armado('009');
+        $url = ArmadoResource::urlEditar($armado);
+
+        Livewire::test(ManageComponentes::class)
+            ->assertSeeHtml('href="'.e($url).'"')
+            ->assertSee('se llena sola');
+
+        // Los enlaces abren el formulario, no solo la lista.
+        parse_str(parse_url($url, PHP_URL_QUERY), $editar);
+        Livewire::withQueryParams($editar)->test(ManageArmados::class)
+            ->call('mountDefaultActions')
+            ->assertSchemaStateSet(['terminacion' => '009']);
     }
 
     public function test_a_kind_cannot_be_limited_to_one_while_a_build_has_several(): void

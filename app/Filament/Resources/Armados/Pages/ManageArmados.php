@@ -16,7 +16,7 @@ class ManageArmados extends ManageRecords
 
     public function getSubheading(): string
     {
-        return 'Qué lleva cada caneca según los tres últimos números de su código, y para qué tipo de cliente es la combinación. Los cambios valen enseguida para todos sus SKU. Las partes que se pueden elegir se definen en "Gestión de envases".';
+        return 'Qué lleva cada caneca según los tres últimos números del código del SKU (007 en G-DA05-007), y para qué tipo de cliente es la combinación. Los cambios valen enseguida para todos sus SKU. Las partes que se pueden elegir se definen en "Gestión de envases".';
     }
 
     protected function getHeaderActions(): array
