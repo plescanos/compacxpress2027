@@ -8,6 +8,7 @@ use App\Enums\UserType;
 use App\Filament\Forms\CampoCiudad;
 use App\Filament\Forms\CampoCodigo;
 use App\Models\Cliente;
+use App\Models\ListaProducto;
 use App\Models\User;
 use App\Support\Codigo;
 use Closure;
@@ -70,6 +71,12 @@ class ClienteForm
                             ->searchable()
                             ->placeholder('Sin asignar')
                             ->helperText('Aparecen los usuarios activos con el rol Asesor.'),
+                        Select::make('lista_producto_id')
+                            ->label('Lista de productos')
+                            ->options(fn (?Cliente $record): array => self::listas($record))
+                            ->searchable()
+                            ->placeholder('Sin asignar')
+                            ->helperText('Los productos que se le venden; varios clientes pueden compartir la misma. Lo que sea solo para este cliente se cambia en "Productos y precios".'),
                         TextInput::make('telefono')
                             ->label('Teléfono')
                             ->maxLength(45),
@@ -130,7 +137,7 @@ class ClienteForm
                             ->columnSpanFull(),
                     ]),
                 Section::make('Condiciones de compra')
-                    ->description('Por ahora solo se guardan. Se aplicarán cuando existan las órdenes de compra.')
+                    ->description('La orden mínima y el cupo por ahora solo se guardan: se aplicarán cuando existan las órdenes de compra.')
                     ->columns(3)
                     ->schema([
                         TextInput::make('orden_minima')
@@ -151,7 +158,8 @@ class ClienteForm
                             ->prefix('$')
                             ->step(0.001)
                             ->minValue(0)
-                            ->maxValue(99999.999),
+                            ->maxValue(99999.999)
+                            ->helperText('Con él se calculan los precios de sus productos. Si no se le cobra transporte, escriba 0.'),
                     ]),
                 // Datos nuevos y opcionales, separados para poder quitarlos sin tocar lo demás.
                 Section::make('Crédito (opcional)')
@@ -203,6 +211,17 @@ class ClienteForm
             ->when($record?->asesor_id, fn (Builder $query, int $id): Builder => $query->orWhere('id', $id))
             ->orderBy('name')
             ->pluck('name', 'id')
+            ->all();
+    }
+
+    /** @return array<int, string> listas activas y la ya asignada, aunque hoy esté inactiva */
+    private static function listas(?Cliente $record): array
+    {
+        return ListaProducto::query()
+            ->where(fn (Builder $query): Builder => $query->activas())
+            ->when($record?->lista_producto_id, fn (Builder $query, int $id): Builder => $query->orWhere('id', $id))
+            ->orderBy('nombre')
+            ->pluck('nombre', 'id')
             ->all();
     }
 

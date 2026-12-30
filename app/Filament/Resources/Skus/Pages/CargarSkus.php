@@ -427,7 +427,7 @@ class CargarSkus extends Page
             'nombresRepetidos' => $importador->nombresRepetidos,
             'cambiosDePrecio' => $importador->cambiosDePrecio,
             'avisos' => $importador->avisos,
-            ...($esIt ? ['volumenesPorRevisar' => $importador->volumenesPorRevisar] : []),
+            ...($esIt ? ['volumenesPorRevisar' => $importador->volumenesPorRevisar, 'fletesPorRevisar' => $importador->fletesPorRevisar] : []),
         ];
         $listas = array_map(fn (array $filas): array => ['total' => count($filas), 'filas' => array_slice($filas, 0, self::MAXIMO_FILAS)], $listas);
 

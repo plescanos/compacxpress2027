@@ -4,11 +4,15 @@ namespace App\Filament\Resources\Clientes\Tables;
 
 use App\Enums\ClientType;
 use App\Enums\UserStatus;
+use App\Filament\Resources\Clientes\ClienteResource;
 use App\Models\Cliente;
+use App\Models\ListaProducto;
 use App\Models\User;
 use App\Support\Ciudad;
+use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
+use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -58,6 +62,10 @@ class ClientesTable
                     ->label('Asesor')
                     ->placeholder('Sin asignar')
                     ->sortable(),
+                TextColumn::make('listaProducto.nombre')
+                    ->label('Lista de productos')
+                    ->placeholder('Sin lista')
+                    ->toggleable(),
                 TextColumn::make('telefono')
                     ->label('Teléfono')
                     ->toggleable(isToggledHiddenByDefault: true),
@@ -79,6 +87,14 @@ class ClientesTable
                     ->label('Ciudad')
                     ->options(fn (): array => Ciudad::opciones())
                     ->query(fn (Builder $query, array $data): Builder => self::filtrarUsuario($query, 'ciudad', $data['value'])),
+                SelectFilter::make('lista_producto_id')
+                    ->label('Lista de productos')
+                    ->options(fn (): array => ['ninguna' => 'Sin lista'] + ListaProducto::query()->orderBy('nombre')->pluck('nombre', 'id')->all())
+                    ->query(fn (Builder $query, array $data): Builder => match ($data['value']) {
+                        null, '' => $query,
+                        'ninguna' => $query->whereNull('lista_producto_id'),
+                        default => $query->where('lista_producto_id', $data['value']),
+                    }),
                 SelectFilter::make('asesor_id')
                     ->label('Asesor')
                     ->options(fn (): array => ['ninguno' => 'Sin asignar'] + User::query()
@@ -93,6 +109,11 @@ class ClientesTable
                     }),
             ])
             ->recordActions([
+                Action::make('productos')
+                    ->label('Productos')
+                    ->tooltip('Productos y precios')
+                    ->icon(Heroicon::OutlinedCurrencyDollar)
+                    ->url(fn (Cliente $record): string => ClienteResource::getUrl('productos', ['record' => $record])),
                 ViewAction::make()
                     ->hidden(fn (Cliente $record): bool => auth()->user()->can('update', $record)),
                 EditAction::make(),

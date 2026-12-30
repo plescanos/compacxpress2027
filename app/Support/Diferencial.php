@@ -12,15 +12,16 @@ use Illuminate\Support\Str;
  * Cuenta cualquier característica (App\Support\Caracteristicas), también las que se agreguen después.
  * Las etiquetas para buscar y filtrar (Promoción...) no cuentan.
  *
- * @phpstan-type Datos array{presentacion: string, peso: ?float, granel: string, marca: string, caracteristicas: array<string, array{nombre: string, valor: string}>}
+ * @phpstan-type Datos array{armado: string, presentacion: string, peso: ?float, granel: string, marca: string, caracteristicas: array<string, array{nombre: string, valor: string}>}
  */
 final class Diferencial
 {
     /** Para decirle a la persona qué puede cambiar. */
-    public const LISTA = 'presentación, peso, a granel, marca u otra característica, como la tapa o la etiqueta del envase';
+    public const LISTA = 'presentación, peso, a granel, marca, envase de la caneca u otra característica, como la tapa o la etiqueta del envase';
 
     /** Nombre de cada dato, para decir cuál los distingue. */
     private const NOMBRES = [
+        'armado' => 'envase de la caneca',
         'presentacion' => 'presentación',
         'peso' => 'peso',
         'granel' => 'venta por unidad o a granel',
@@ -31,7 +32,7 @@ final class Diferencial
      * @param  ?iterable<array{nombre?: ?string, valor?: ?string}>  $caracteristicas  pueden venir a medio llenar
      * @return Datos
      */
-    public static function datos(?string $presentacion, ?float $peso, ?PrecioPor $precioPor, ?string $marca, ?iterable $caracteristicas): array
+    public static function datos(?string $presentacion, ?float $peso, ?PrecioPor $precioPor, ?string $marca, ?iterable $caracteristicas, ?string $armado = null): array
     {
         $porClave = [];
 
@@ -47,6 +48,8 @@ final class Diferencial
         ksort($porClave);
 
         return [
+            // 005 y 007 suelen llamarse igual y cambian en el respirador.
+            'armado' => (string) $armado,
             'presentacion' => Catalogo::slug((string) $presentacion),
             // Hasta un galón el volumen es 1, así que 3.785 y 1 son el mismo; los tamaños menores se distinguen por la presentación.
             'peso' => $peso === null ? null : round((float) PesoSku::volumen($peso), 3),
@@ -59,7 +62,7 @@ final class Diferencial
     /** @return Datos */
     public static function deSku(Sku $sku): array
     {
-        return self::datos($sku->presentacion, $sku->peso_kg === null ? null : (float) $sku->peso_kg, $sku->precio_por, $sku->marca, $sku->caracteristicas);
+        return self::datos($sku->presentacion, $sku->peso_kg === null ? null : (float) $sku->peso_kg, $sku->precio_por, $sku->marca, $sku->caracteristicas, $sku->armado);
     }
 
     /**

@@ -169,6 +169,32 @@ class SkuResourceTest extends TestCase
         $this->assertSame('CORREGIDO', $sku->fresh()->nombre);
     }
 
+    public function test_freight_factor_starts_at_one_and_zero_does_not_need_a_volume(): void
+    {
+        Livewire::test(CreateSku::class)->assertFormSet(['factor_flete' => 1.0]);
+        $sku = Sku::factory()->create(['peso_kg' => null]);
+
+        Livewire::test(EditSku::class, ['record' => $sku->getRouteKey()])
+            ->assertSee('Falta el volumen')
+            ->fillForm(['factor_flete' => null])
+            ->call('save')
+            ->assertHasFormErrors(['factor_flete' => 'required'])
+            ->fillForm(['factor_flete' => -1])
+            ->call('save')
+            ->assertHasFormErrors(['factor_flete'])
+            ->fillForm(['factor_flete' => 0])
+            ->assertDontSee('Falta el volumen')
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertFalse($sku->fresh()->pagaFlete());
+        Livewire::test(ListSkus::class)
+            ->assertSee('No paga flete')
+            ->filterTable('factor_flete')
+            ->assertCanSeeTableRecords([$sku])
+            ->assertCanNotSeeTableRecords([Sku::factory()->create()]);
+    }
+
     public function test_weight_is_proposed_from_the_content_until_edited_by_hand(): void
     {
         Livewire::test(CreateSku::class)

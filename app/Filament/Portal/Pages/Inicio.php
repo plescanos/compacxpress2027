@@ -38,7 +38,15 @@ class Inicio extends Dashboard
      */
     public function accesos(): array
     {
+        $precios = PreciosAlConsumidor::canAccess() ? [[
+            'titulo' => 'Lista de precios',
+            'descripcion' => 'Consulte cuánto cuesta un producto para sus clientes.',
+            'icono' => Heroicon::OutlinedCurrencyDollar,
+            'url' => PreciosAlConsumidor::getUrl(),
+        ]] : [];
+
         return [
+            ...$precios,
             [
                 'titulo' => 'Nueva orden',
                 'descripcion' => 'Arme su pedido y envíelo a Compac.',

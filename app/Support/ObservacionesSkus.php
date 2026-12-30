@@ -45,6 +45,7 @@ final class ObservacionesSkus
         'Etiquetas nuevas' => 'etiquetas',
         'Precio por (nuevo)' => 'precio_por',
         'Contenido nuevo' => 'contenido',
+        'Factor de flete nuevo' => 'factor_flete',
     ];
 
     /**
@@ -90,7 +91,7 @@ final class ObservacionesSkus
             '2. Código repetido: escriba un código nuevo en una de las filas. El código nunca se puede repetir.',
             '3. Nombre repetido: escriba otro nombre o algo que lo distinga, como la presentación, el volumen, la marca o una característica.',
             '4. Error: esa fila no se guarda hasta corregir el dato que dice la observación. Las demás observaciones sí se guardan, pero conviene revisarlas.',
-            '5. PVP: con IVA incluido. IVA: general o cero. Estado: activo o inactivo. Precio por: unidad, kilo o litro; si es kilo o litro, el contenido es cuánto trae el envase.',
+            '5. PVP: con IVA incluido. IVA: general o cero. Estado: activo o inactivo. Precio por: unidad, kilo o litro; si es kilo o litro, el contenido es cuánto trae el envase. Factor de flete: 0 no paga flete, 1 paga el normal.',
             '6. Las características se escriben así: Tapa: Con dispensador; Color: Rojo. Las etiquetas se separan con comas. En los dos casos, lo nuevo reemplaza a lo que ya tenía.',
             '7. No cambie las otras columnas: sirven para saber a qué SKU corresponde cada fila. Las que no tienen número de fila son SKU ya guardados que no están en el archivo; se cambian en su pantalla.',
             '8. Al terminar, súbalo en "Cargar SKU" junto con los mismos archivos de antes. Todo se actualiza de una vez.',
@@ -300,7 +301,7 @@ final class ObservacionesSkus
     {
         $avisos = [];
 
-        foreach ([...$completa->avisos, ...$completa->volumenesPorRevisar] as [$numero, , $motivo]) {
+        foreach ([...$completa->avisos, ...$completa->volumenesPorRevisar, ...$completa->fletesPorRevisar] as [$numero, , $motivo]) {
             $avisos[$numero][] = $motivo;
         }
         foreach ($completa->leidas as $numero => $dato) {
@@ -309,7 +310,7 @@ final class ObservacionesSkus
                 $avisos[$numero] = [
                     ...$avisos[$numero] ?? [],
                     ...($dato['pvp'] === null ? ['No tiene precio: no se podrá vender hasta que lo tenga.'] : []),
-                    ...($dato['volumen'] === null ? ['No tiene volumen: no se le podrá calcular el flete.'] : []),
+                    ...($dato['volumen'] === null && $dato['paga_flete'] ? ['No tiene volumen: no se le podrá calcular el flete.'] : []),
                 ];
             }
         }

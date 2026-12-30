@@ -34,8 +34,8 @@ final class Access
         'productos.ver' => 'Ver SKU',
         'productos.gestionar' => 'Crear, editar y desactivar SKU',
         'productos.cargar' => 'Cargar y actualizar SKU en bloque desde un archivo',
-        'listas.ver' => 'Ver listas de precios',
-        'listas.gestionar' => 'Crear, editar y desactivar listas de precios',
+        'listas.ver' => 'Ver listas de productos',
+        'listas.gestionar' => 'Crear, editar y desactivar listas de productos',
         // Se usarán en los próximos módulos:
         'oc.ver' => 'Ver órdenes de compra',
         'oc.aprobar' => 'Aprobar o denegar órdenes',
@@ -68,7 +68,7 @@ final class Access
             'permisos' => ['productos.ver', 'productos.gestionar', 'productos.cargar'],
         ],
         'listas' => [
-            'titulo' => 'Listas de precios',
+            'titulo' => 'Listas de productos',
             'disponible' => true,
             'permisos' => ['listas.ver', 'listas.gestionar'],
         ],

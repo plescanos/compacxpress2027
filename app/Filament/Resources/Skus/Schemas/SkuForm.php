@@ -8,8 +8,10 @@ use App\Enums\TarifaIva;
 use App\Filament\Forms\Aviso;
 use App\Filament\Forms\CampoCaracteristicas;
 use App\Filament\Forms\CampoCatalogo;
+use App\Filament\Resources\Armados\ArmadoResource;
 use App\Filament\Resources\Skus\SkuResource;
 use App\Filament\Resources\Skus\Tables\SkusTable;
+use App\Models\Armado;
 use App\Models\Etiqueta;
 use App\Models\Sku;
 use App\Support\Catalogo;
@@ -51,7 +53,10 @@ class SkuForm
                             ->required()
                             ->maxLength(255)
                             ->live(onBlur: true)
-                            ->afterStateUpdated(fn (?string $state, Set $set): mixed => $set('nombre', Mayusculas::texto($state)))
+                            ->afterStateUpdated(function (?string $state, ?string $old, Get $get, Set $set): void {
+                                $set('nombre', Mayusculas::texto($state));
+                                self::proponerArmado([$get('codigo'), $old], [$get('codigo'), $state], $get, $set);
+                            })
                             ->rule(fn (Get $get, ?Sku $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get, $record): void {
                                 if (($error = self::nombreSinDiferencial($get, $record)) !== null) {
                                     $fail($error);
@@ -104,7 +109,8 @@ class SkuForm
                             ->required()
                             ->maxLength(45)
                             ->live(onBlur: true)
-                            ->afterStateUpdated(function (TextInput $component, ?string $state, ?Sku $record): void {
+                            ->afterStateUpdated(function (TextInput $component, ?string $state, ?string $old, ?Sku $record, Get $get, Set $set): void {
+                                self::proponerArmado([$old, $get('nombre')], [$state, $get('nombre')], $get, $set);
                                 $component->state(Sku::normalizarCodigo($state));
 
                                 $livewire = $component->getLivewire();
@@ -198,6 +204,18 @@ class SkuForm
                             ->helperText('Opcional. Reúne varias categorías.'),
                         CampoCaracteristicas::make('caracteristicas')
                             ->columnSpanFull(),
+                        Select::make('armado')
+                            ->label('Envase')
+                            ->options(fn (): array => Armado::opciones())
+                            ->searchable()
+                            ->live()
+                            ->placeholder('No es una caneca')
+                            ->helperText('Se propone solo por los tres últimos números del código: C-DA09-004 viene en el 004. Corríjalo si no es el que lleva.'),
+                        ArmadoResource::campoTipos()
+                            ->label('Para quién es, solo este SKU')
+                            ->live()
+                            ->placeholder(fn (Get $get): string => 'Como su envase: '.(Armado::query()->firstWhere('terminacion', $get('armado'))?->paraQuien() ?? 'todos'))
+                            ->helperText('Opcional. Elija aquí solo si este SKU es una excepción. El sistema avisa si lo tiene un cliente de otro tipo, pero no se lo quita.'),
                         TagsInput::make('etiquetas')
                             ->label('Etiquetas para buscar')
                             ->placeholder('Escriba una y presione Enter')
@@ -227,7 +245,7 @@ class SkuForm
                             ->columnSpanFull(),
                     ]),
                 Section::make('Precio y volumen')
-                    ->description('Es el precio de partida. Las listas de cada zona y los precios especiales de un cliente se calcularán desde aquí.')
+                    ->description('Es el precio de partida. Los precios de cada cliente se calculan desde aquí.')
                     ->columnSpanFull()
                     ->columns(2)
                     ->schema([
@@ -282,6 +300,17 @@ class SkuForm
                             ->required(fn (string $operation): bool => $operation === 'create')
                             ->live(debounce: 500)
                             ->helperText('El flete por kilo se multiplica por este número. Se propone solo: de un galón para abajo es 1; si trae más, son sus kilos (1 litro = 1 kilo). Puede cambiarlo.'),
+                        TextInput::make('factor_flete')
+                            ->label('Factor de flete')
+                            ->numeric()
+                            ->step(0.001)
+                            ->minValue(0)
+                            ->maxValue(Sku::FACTOR_FLETE_MAXIMO)
+                            ->default(1)
+                            ->required()
+                            ->live(debounce: 500)
+                            ->formatStateUsing(fn (mixed $state): mixed => is_numeric($state) ? (float) $state : $state)
+                            ->helperText('Cuánto del flete paga este SKU: 1 es el flete normal, 0 es sin flete, 0.5 es la mitad y 2 es el doble. Es el valor inicial: cada lista de productos o cliente puede tener otro.'),
                         Aviso::make('Falta el precio')
                             ->key('avisoPrecio')
                             ->description('Este SKU no se podrá vender hasta que tenga un PVP. Escríbalo arriba, con el IVA incluido.')
@@ -291,7 +320,7 @@ class SkuForm
                             ->description(fn (Get $get): string => 'Sin el volumen, el sistema no podrá sumar el flete. '.(($peso = self::pesoPropuesto($get)) === null
                                 ? 'Escríbalo arriba.'
                                 : 'Por lo que trae sería '.SkusTable::numero($peso).'. Si es correcto, úselo; si no, escríbalo arriba.'))
-                            ->visible(fn (Get $get, string $operation): bool => $operation === 'edit' && self::faltaPeso($get))
+                            ->visible(fn (Get $get, string $operation): bool => $operation === 'edit' && self::faltaPeso($get) && ! self::sinFlete($get))
                             ->actions([
                                 Action::make('usarPesoPropuesto')
                                     ->label(fn (Get $get): string => 'Usar '.SkusTable::numero((float) self::pesoPropuesto($get)))
@@ -307,6 +336,19 @@ class SkuForm
                             ->columnSpanFull(),
                     ]),
             ]);
+    }
+
+    /**
+     * El armado sigue al código y al nombre mientras sea el que ellos proponen; uno elegido a mano se queda.
+     *
+     * @param  array{0: ?string, 1: ?string}  $antes  código y nombre
+     * @param  array{0: ?string, 1: ?string}  $ahora
+     */
+    private static function proponerArmado(array $antes, array $ahora, Get $get, Set $set): void
+    {
+        if (($get('armado') ?: null) === Armado::proponer(...$antes)) {
+            $set('armado', Armado::proponer(...$ahora));
+        }
     }
 
     /** Al crear, llena el peso con la propuesta, sin pisar uno escrito a mano. Al editar se ofrece con un botón. */
@@ -339,6 +381,12 @@ class SkuForm
     private static function faltaPeso(Get $get): bool
     {
         return blank($get('peso_kg'));
+    }
+
+    /** Con factor 0 no se suma flete, así que no hace falta el volumen. */
+    private static function sinFlete(Get $get): bool
+    {
+        return is_numeric($get('factor_flete')) && (float) $get('factor_flete') === 0.0;
     }
 
     /** @return array{0: ?string, 1: PrecioPor, 2: ?float} */
@@ -422,6 +470,7 @@ class SkuForm
             self::enum(PrecioPor::class, $get('precio_por')),
             $get('marca'),
             $get('caracteristicas'),
+            $get('armado'),
         );
     }
 

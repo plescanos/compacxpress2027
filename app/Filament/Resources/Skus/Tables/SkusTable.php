@@ -2,14 +2,17 @@
 
 namespace App\Filament\Resources\Skus\Tables;
 
+use App\Enums\ClientType;
 use App\Enums\EstadoSku;
 use App\Filament\Resources\Skus\SkuResource;
+use App\Models\Armado;
 use App\Models\Etiqueta;
 use App\Models\Presentacion;
 use App\Models\Sku;
 use App\Models\User;
 use App\Support\Catalogo;
 use App\Support\Mayusculas;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
@@ -23,6 +26,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Js;
 use Illuminate\Support\Str;
@@ -73,6 +77,24 @@ class SkusTable
                         fn (string $texto): bool => str_contains(Str::lower(Str::ascii($texto)), Str::lower(Str::ascii($search))),
                     ))
                     ->toggleable(),
+                TextColumn::make('armado')
+                    ->label('Envase')
+                    ->description(fn (Sku $record): ?string => $record->datosArmado?->descripcion())
+                    ->placeholder('—')
+                    ->sortable()
+                    ->wrap()
+                    ->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('para_quien')
+                    ->label('Para quién')
+                    ->state(fn (Sku $record): ?string => $record->tipos_cliente === null ? $record->datosArmado?->paraQuien() : ucfirst(Sku::nombresDeTipos($record->tipos_cliente)))
+                    ->description(fn (Sku $record): ?string => match (true) {
+                        $record->tipos_cliente !== null => 'Solo este SKU',
+                        $record->tiposPorConfirmar() && User::veAvisosDeIt() => 'Provisional',
+                        default => null,
+                    })
+                    ->placeholder('—')
+                    ->wrap()
+                    ->toggleable(),
                 TextColumn::make('marca')
                     ->label('Marca')
                     ->placeholder('—')
@@ -89,7 +111,8 @@ class SkusTable
                     ->badge(fn (Sku $record): bool => $record->peso() === null)
                     ->state(fn (Sku $record): string => ($peso = $record->peso()) === null ? 'Sin volumen' : self::numero($peso))
                     ->color(fn (Sku $record): ?string => $record->peso() === null ? 'warning' : null)
-                    ->tooltip(fn (Sku $record): ?string => $record->peso() === null ? 'Sin el volumen no se puede calcular el transporte.' : null)
+                    ->description(fn (Sku $record): ?string => self::factorFlete($record))
+                    ->tooltip(fn (Sku $record): ?string => $record->peso() === null && $record->pagaFlete() ? 'Sin el volumen no se puede calcular el transporte.' : null)
                     ->alignEnd(),
                 TextColumn::make('estado')
                     ->label('Estado')
@@ -106,6 +129,16 @@ class SkusTable
                 SelectFilter::make('presentacion')
                     ->label('Presentación')
                     ->options(fn (): array => Catalogo::opciones('presentacion')),
+                SelectFilter::make('armado')
+                    ->label('Envase')
+                    ->options(fn (): array => Armado::opciones()),
+                SelectFilter::make('para')
+                    ->label('Para quién')
+                    ->options(ClientType::class)
+                    ->query(fn (Builder $query, array $data): Builder => ($tipo = ClientType::tryFrom((string) ($data['value'] ?? ''))) === null ? $query : $query->paraTipo($tipo)),
+                Filter::make('excepciones_armado')
+                    ->label('Con "para quién" propio')
+                    ->query(fn (Builder $query): Builder => $query->whereNotNull('tipos_cliente')),
                 SelectFilter::make('marca')
                     ->label('Marca')
                     ->options(fn (): array => Catalogo::opciones('marca')),
@@ -130,6 +163,9 @@ class SkusTable
                     ->label('Volumen por revisar')
                     ->visible(fn (): bool => User::veAvisosDeIt())
                     ->query(fn (Builder $query): Builder => $query->whereIn('presentacion', Presentacion::query()->select('slug')->where('volumen_por_revisar', true))),
+                Filter::make('factor_flete')
+                    ->label('Sin flete o con factor distinto de 1')
+                    ->query(fn (Builder $query): Builder => $query->where('factor_flete', '!=', 1)),
                 Filter::make('sin_peso')
                     ->label('Solo los que no tienen volumen')
                     ->query(fn (Builder $query): Builder => $query->whereNull('peso_kg')),
@@ -142,6 +178,37 @@ class SkusTable
             ->emptyStateIcon(Heroicon::OutlinedCube)
             ->emptyStateHeading('Todavía no hay SKU')
             ->emptyStateDescription('Cree el primero con "Crear SKU" o traiga todos juntos con "Cargar SKU".');
+    }
+
+    /**
+     * Avisa cuando un SKU no es para el tipo de los clientes que lo tienen. Solo sale si hay alguno.
+     *
+     * @param  Closure(): Collection<int, ClientType>  $tipos
+     * @param  Closure(): int  $cuantos
+     * @param  Closure(): Collection<int, int>  $permitidos  ids de los que ya se aceptaron como excepción
+     */
+    public static function columnaNoCorresponde(Closure $tipos, Closure $cuantos, Closure $permitidos): TextColumn
+    {
+        return TextColumn::make('no_corresponde')
+            ->label('Por revisar')
+            ->state(fn (Sku $record): ?string => $permitidos()->contains($record->id) ? null : $record->avisoPara($tipos()))
+            ->badge()
+            ->color('warning')
+            ->wrap()
+            ->visible(fn (): bool => $cuantos() > 0);
+    }
+
+    /**
+     * @param  Closure(): Collection<int, ClientType>  $tipos
+     * @param  Closure(): int  $cuantos
+     * @param  Closure(): Collection<int, int>  $permitidos  ids de los que ya se aceptaron como excepción
+     */
+    public static function filtroNoCorresponde(Closure $tipos, Closure $cuantos, Closure $permitidos): Filter
+    {
+        return Filter::make('no_corresponde')
+            ->label(fn (): string => "No son para su tipo de cliente ({$cuantos()})")
+            ->visible(fn (): bool => $cuantos() > 0)
+            ->query(fn (Builder $query): Builder => $query->conAvisoPara($tipos())->whereNotIn('skus.id', $permitidos()));
     }
 
     /** Miniatura que se amplía al pasar el mouse y se abre en grande al tocarla. */
@@ -206,6 +273,16 @@ class SkusTable
     public static function total(?float $valor): ?string
     {
         return $valor === null ? null : '$'.number_format($valor, 2);
+    }
+
+    /** Solo si no es el normal: así se ve por qué ese SKU suma más o menos flete. */
+    public static function factorFlete(Sku $sku): ?string
+    {
+        return match (true) {
+            ! $sku->pagaFlete() => 'No paga flete',
+            (float) $sku->factor_flete === 1.0 => null,
+            default => 'Factor '.self::numero((float) $sku->factor_flete),
+        };
     }
 
     /** Sin ceros de más: 1.500 → 1.5. */

@@ -103,6 +103,20 @@ class CargarSkusTest extends TestCase
         $this->assertSame(['CLORO', 'Compac', 5.0, 4.0], [$sku->nombre, $sku->marca, $sku->precioConIva(), $sku->peso()]);
     }
 
+    public function test_freight_factor_accepts_zero_and_a_blank_cell_keeps_it(): void
+    {
+        Sku::factory()->create(['codigo' => 'A-1', 'factor_flete' => 0.5]);
+        Sku::factory()->create(['codigo' => 'A-2']);
+        $archivo = $this->csv("codigo,nombre,factor_flete\nA-1,Uno,\nA-2,Dos,0\nA-3,Tres,\nA-4,Cuatro,-1\nA-5,Cinco,1000\n");
+
+        $this->artisan('skus:cargar', ['archivo' => $archivo])
+            ->expectsOutputToContain('factor de flete no es un número válido')
+            ->expectsOutputToContain('no puede pasar de 999.999')
+            ->assertSuccessful();
+
+        $this->assertSame(['A-1' => '0.500', 'A-2' => '0.000', 'A-3' => '1.000'], Sku::orderBy('codigo')->get()->pluck('factor_flete', 'codigo')->all());
+    }
+
     public function test_tags_column_replaces_the_tags_and_a_blank_cell_keeps_them(): void
     {
         Sku::factory()->create(['codigo' => 'A-1'])->etiquetar(['Envases']);

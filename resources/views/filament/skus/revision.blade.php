@@ -23,6 +23,7 @@
         ['cambiosDePrecio', $cargado ? 'Cambiaron de precio' : 'Cambiarán de precio', 'PVP, con IVA incluido.', ['Fila', 'Código', 'Antes', 'Después']],
         ['avisos', 'Observaciones', 'Estas filas sí se guardan, pero conviene revisarlas.', ['Fila', 'Código', 'Observación']],
         ['volumenesPorRevisar', 'Volumen por revisar', 'Solo lo ve IT. Después puede encontrarlos en la lista de SKU, con el filtro "Volumen por revisar".', ['Fila', 'Código', 'Observación']],
+        ['fletesPorRevisar', 'Factor de flete por revisar', 'Solo lo ve IT. Si no deben pagar flete, escriba 0 en el "Factor de flete" de cada SKU.', ['Fila', 'Código', 'Observación']],
     ];
 @endphp
 

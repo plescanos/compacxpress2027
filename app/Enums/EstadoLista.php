@@ -5,7 +5,7 @@ namespace App\Enums;
 use Filament\Support\Contracts\HasColor;
 use Filament\Support\Contracts\HasLabel;
 
-/** Guardado como palabra en `listas_precios.estado`. */
+/** Guardado como palabra en `listas_productos.estado`. */
 enum EstadoLista: string implements HasColor, HasLabel
 {
     case Activa = 'activa';

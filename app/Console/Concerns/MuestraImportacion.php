@@ -30,6 +30,10 @@ trait MuestraImportacion
             $this->warn('Volumen por revisar:');
             $this->table(['Fila', 'Código', 'Observación'], $importador->volumenesPorRevisar);
         }
+        if ($importador->fletesPorRevisar !== []) {
+            $this->warn('Factor de flete por revisar:');
+            $this->table(['Fila', 'Código', 'Observación'], $importador->fletesPorRevisar);
+        }
         if ($importador->tablasQueFaltan !== []) {
             $this->warn('Faltan tablas para convertir ids en palabras. Expórtelas a la misma carpeta y repita:');
             $this->table(['Tabla', 'SKU que la necesitan'], collect($importador->tablasQueFaltan)->map(fn (int $cantidad, string $tabla): array => [$tabla, $cantidad])->values()->all());
