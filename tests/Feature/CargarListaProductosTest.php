@@ -29,7 +29,8 @@ class CargarListaProductosTest extends TestCase
         VALUES
         	(3, 374, 999, 1.0000, 2.00, 1, '', NULL),
         	(4, 374, 1035, 1.0000, 2.00, 1, '', NULL),
-        	(5, 374, 17, 1.0000, 2.00, 1, '', NULL);
+        	(5, 374, 17, 1.0000, 2.00, 1, '', NULL),
+        	(6, 374, 18, 1.0000, 2.00, NULL, '', NULL);
         SQL;
 
     protected function setUp(): void
@@ -50,6 +51,7 @@ class CargarListaProductosTest extends TestCase
         $jabon = Sku::factory()->create(['legacy_id' => 1035, 'factor_flete' => 0]);
         $apagado = Sku::factory()->inactivo()->create(['legacy_id' => 17]);
         Sku::factory()->create(['legacy_id' => 16, 'codigo' => 'FUERA']);
+        Sku::factory()->create(['legacy_id' => 18, 'codigo' => 'SIN-MARCAR']);
         $antes = ListaProducto::count();
 
         $pagina = Livewire::test(CargarListaProductos::class)
@@ -59,6 +61,7 @@ class CargarListaProductosTest extends TestCase
             ->assertSet('resultado.porAgregar', 2)
             ->assertSet('resultado.noEncontrados.filas', [[3, '999', '', '']])
             ->assertSet('resultado.desactivados.filas.0.1', 'FUERA')
+            ->assertSet('resultado.desactivados.filas.1.1', 'SIN-MARCAR')
             ->assertSet('resultado.skusInactivos.total', 1);
         $this->assertSame($antes, ListaProducto::count());
 

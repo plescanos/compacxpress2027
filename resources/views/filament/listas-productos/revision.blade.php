@@ -10,7 +10,7 @@
     ];
     $listas = [
         ['noEncontrados', 'Productos que no están en SKU', 'No se agregarán.', ['Fila', $porId ? 'id_p' : 'Código', 'Código en el archivo', 'Nombre en el archivo']],
-        ['desactivados', 'Desactivados en el archivo', 'Vienen con "activo" en 0, así que no se agregarán.', ['Fila', 'Código', 'Nombre']],
+        ['desactivados', 'Desactivados en el archivo', 'Su columna "activo" está en 0 o vacía, así que no se agregarán. Si alguno debe ir, agréguelo a mano en la lista.', ['Fila', 'Código', 'Nombre']],
         ['skusInactivos', 'SKU inactivos', 'Se agregarán, pero los clientes no los verán hasta que active el SKU.', ['Fila', 'Código', 'Nombre']],
         ['conFactor', 'Con factor de flete propio', 'En esta lista usarán este factor en lugar del que tiene su SKU: 0 no paga flete y 1 paga el normal.', ['Fila', 'Código', 'Nombre', 'Factor']],
     ];

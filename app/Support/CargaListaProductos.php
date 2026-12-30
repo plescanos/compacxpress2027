@@ -19,7 +19,7 @@ use RuntimeException;
  *   antigua hay códigos repetidos.
  * - `mod_pvp` o `factor_flete`, si viene, es el factor de flete. Solo se guarda en la lista cuando es distinto al del
  *   SKU; si es igual o está vacío, la lista sigue al SKU.
- * - Una fila con `activo` en 0 no entra en la lista.
+ * - Una fila con `activo` en 0, o vacío en la tabla antigua, no entra en la lista.
  * - Solo agrega: nunca quita lo que la lista ya tiene.
  * - `factor` se ignora a propósito: es el de rentabilidad (precio de compra), NO el factor de flete (mod_pvp).
  *   También se ignoran los precios, porque aquí se calculan (ver PrecioConsumidor).
@@ -190,9 +190,20 @@ final class CargaListaProductos
         return round((float) $texto, 3);
     }
 
-    /** @param  array<string, mixed>  $fila */
+    /**
+     * En la tabla antigua, un `activo` vacío (NULL) es un producto sin marcar en el cliente: no se le vendía.
+     * En un archivo sencillo, vacío o sin la columna es activo.
+     *
+     * @param  array<string, mixed>  $fila
+     */
     private static function activo(array $fila): bool
     {
-        return ! in_array(Str::lower(trim((string) ($fila['activo'] ?? '1'))), ['0', 'no', 'inactivo'], true);
+        $activo = Str::lower(trim((string) ($fila['activo'] ?? '')));
+
+        if ($activo === '' || $activo === 'null') {
+            return ! array_key_exists('activo', $fila) || ! array_key_exists('id_p', $fila);
+        }
+
+        return ! in_array($activo, ['0', 'no', 'inactivo'], true);
     }
 }
