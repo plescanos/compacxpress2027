@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\EstadoLista;
 use App\Enums\UserType;
 use App\Support\Codigo;
 use Database\Factories\ClienteFactory;
@@ -24,7 +25,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 #[Fillable([
     'codigo', 'nombre_comercial', 'ruc', 'direccion', 'telefono', 'referencia', 'notas', 'asesor_id',
-    'orden_minima', 'cupo_mensual', 'flete_por_kilo', 'limite_credito', 'plazo_pago_dias',
+    'orden_minima', 'cupo_mensual', 'flete_por_kilo', 'limite_credito', 'plazo_pago_dias', 'lista_rentabilidad_id',
 ])]
 class Cliente extends Model
 {
@@ -58,6 +59,24 @@ class Cliente extends Model
     public function asesor(): BelongsTo
     {
         return $this->belongsTo(User::class, 'asesor_id');
+    }
+
+    /** Lista de rentabilidad propia. La que se aplica la da listaRentabilidad(). */
+    public function listaAsignada(): BelongsTo
+    {
+        return $this->belongsTo(ListaRentabilidad::class, 'lista_rentabilidad_id');
+    }
+
+    /** Con la que compra: la asignada, si está activa, o la general de su tipo de cliente. */
+    public function listaRentabilidad(): ?ListaRentabilidad
+    {
+        if ($this->listaAsignada?->estado === EstadoLista::Activa) {
+            return $this->listaAsignada;
+        }
+
+        return $this->user->tipo_cliente === null
+            ? null
+            : ListaRentabilidad::query()->activas()->where('tipo_cliente', $this->user->tipo_cliente)->first();
     }
 
     /** Nombre para mostrar: el comercial o, si falta, el del usuario. */

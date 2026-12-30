@@ -44,6 +44,17 @@ class ListaPrecio extends Model
         return Attribute::set(fn (?string $value): ?string => Ciudad::slug($value));
     }
 
+    /** La lista activa de una ciudad o, si no tiene, la que vale para todas (sin ciudad). Entre varias, la más antigua. */
+    public static function paraCiudad(?string $ciudad): ?self
+    {
+        return self::query()
+            ->where('estado', EstadoLista::Activa)
+            ->where(fn (Builder $query): Builder => $query->where('ciudad', $ciudad)->orWhereNull('ciudad'))
+            ->orderByRaw('ciudad is null')
+            ->orderBy('id')
+            ->first();
+    }
+
     public function skus(): BelongsToMany
     {
         return $this->belongsToMany(Sku::class, 'lista_precio_sku')->withTimestamps();

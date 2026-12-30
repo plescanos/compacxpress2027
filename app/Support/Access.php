@@ -36,6 +36,8 @@ final class Access
         'productos.cargar' => 'Cargar y actualizar SKU en bloque desde un archivo',
         'listas.ver' => 'Ver listas de precios',
         'listas.gestionar' => 'Crear, editar y desactivar listas de precios',
+        'rentabilidad.ver' => 'Ver a cuánto compra cada tipo de cliente',
+        'rentabilidad.gestionar' => 'Crear, editar y asignar listas de rentabilidad',
         // Se usarán en los próximos módulos:
         'oc.ver' => 'Ver órdenes de compra',
         'oc.aprobar' => 'Aprobar o denegar órdenes',
@@ -72,6 +74,11 @@ final class Access
             'disponible' => true,
             'permisos' => ['listas.ver', 'listas.gestionar'],
         ],
+        'rentabilidad' => [
+            'titulo' => 'Gestión de rentabilidad',
+            'disponible' => true,
+            'permisos' => ['rentabilidad.ver', 'rentabilidad.gestionar'],
+        ],
         'ordenes' => [
             'titulo' => 'Órdenes de compra',
             'disponible' => false,
@@ -105,7 +112,7 @@ final class Access
     public const ROLES = [
         'gerente' => ['*'],
         'it' => ['*'],
-        'jefe_comercial' => ['usuarios.ver', 'clientes.ver', 'clientes.gestionar', 'productos.ver', 'listas.ver', 'oc.ver', 'oc.aprobar'],
+        'jefe_comercial' => ['usuarios.ver', 'clientes.ver', 'clientes.gestionar', 'productos.ver', 'listas.ver', 'rentabilidad.ver', 'oc.ver', 'oc.aprobar'],
         'asesor' => ['clientes.ver', 'clientes.gestionar', 'productos.ver', 'listas.ver', 'oc.ver'],
         'asistente_administrativo' => ['clientes.ver', 'productos.ver', 'listas.ver', 'oc.ver'],
         'produccion' => ['productos.ver', 'oc.ver', 'oc.producir'],
