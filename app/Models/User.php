@@ -91,6 +91,12 @@ class User extends Authenticatable implements FilamentUser
         return $this->hasRole(Access::ROLE_IT);
     }
 
+    /** Cargo para mostrar: sus roles o, si no tiene ninguno, el tipo de usuario. */
+    public function cargo(): string
+    {
+        return $this->roles->map(fn (Role $rol): string => $rol->etiqueta ?: $rol->name)->join(', ') ?: $this->tipo_usuario->getLabel();
+    }
+
     /** Datos por confirmar y avisos técnicos: solo los ve quien tiene el rol IT, ni siquiera un superusuario sin él. */
     public static function veAvisosDeIt(): bool
     {

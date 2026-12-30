@@ -26,6 +26,8 @@ final class Access
     public const PERMISSIONS = [
         'usuarios.ver' => 'Ver usuarios',
         'usuarios.gestionar' => 'Crear, editar y desactivar usuarios',
+        'usuarios.respaldar_clientes' => 'Respaldar (descargar) la base de datos de clientes',
+        'usuarios.actualizar_clientes' => 'Actualizar la base de datos de clientes desde un archivo',
         'roles.gestionar' => 'Crear, editar y asignar roles',
         'clientes.ver' => 'Ver clientes',
         'clientes.gestionar' => 'Crear, editar y desactivar clientes',
@@ -53,7 +55,7 @@ final class Access
         'acceso' => [
             'titulo' => 'Usuarios y roles',
             'disponible' => true,
-            'permisos' => ['usuarios.ver', 'usuarios.gestionar', 'roles.gestionar'],
+            'permisos' => ['usuarios.ver', 'usuarios.gestionar', 'usuarios.respaldar_clientes', 'usuarios.actualizar_clientes', 'roles.gestionar'],
         ],
         'clientes' => [
             'titulo' => 'Clientes',
